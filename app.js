@@ -102,6 +102,74 @@
     })[char]);
   }
 
+  /* Adressen in Kalendertexten werden lokal erkannt und als Karten-Link gesetzt.
+     Erkannt wird nur Straßenname mit Hausnummer; ein Zusatz wie
+     "Klingeln bei Nachbarn" bleibt ausdrücklich kein Link. Stadt und Land werden nur für die Suche
+     ergänzt (Berlin/Deutschland), nicht in den sichtbaren Text geschrieben. */
+  const STRASSENART = '(?:Straße|Strasse|Str\\.|Str|Weg|Platz|Allee|Damm|Ring|Gasse|Hof|Park|Ufer|Chaussee|Boulevard|Promenade|Markt|Kanal|Brücke|Bruecke|Zeile|Passage|Terrasse|Kai|Steig|Pfad|Aue|Wiese|Feld|Gut|Halle|Center|Centrum)';
+  const ADRESSE = new RegExp(
+    '(^|[^A-Za-zÄÖÜäöüß0-9.])' +
+    '([A-ZÄÖÜ][\\wÄÖÜäöüß\'’./-]*(?:[ \\t]+[\\wÄÖÜäöüß\'’./-]+){0,6})' +
+    '[ \\t]+(\\d+[a-zA-Z]?(?:[ \\t]*[-–/][ \\t]*\\d+[a-zA-Z]?)?)' +
+    '(?!\\d)',
+    'giu'
+  );
+  const IST_STRASSE = new RegExp(STRASSENART + '$', 'iu');
+  const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
+  const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
+
+  function landAusRest(rest) {
+    const treffer = LAND_MUSTER.exec(rest);
+    return treffer ? { name: treffer[1], verbraucht: treffer[0].length } : null;
+  }
+
+  function stadtAusRest(rest) {
+    const treffer = STADT_MUSTER.exec(rest);
+    if (!treffer) return null;
+    const name = treffer[2].trim();
+    const danach = rest.slice(treffer[0].length);
+    const land = landAusRest(danach);
+    // Ohne PLZ, ohne "Berlin" und ohne folgendes Land ist es kein Stadtteil,
+    // sondern ein Hinweis wie "Klingeln bei Müller" – dann nicht verlinken.
+    if (!treffer[1] && !/^Berlin$/iu.test(name) && !land) return null;
+    return {
+      text: treffer[0].trim().replace(/^,\s*/, ''),
+      name,
+      land: land ? land.name : '',
+      verbraucht: treffer[0].length + (land ? land.verbraucht : 0)
+    };
+  }
+
+  function adressLinkHtml(sichtbar, suchbegriff) {
+    return `<a class="adress-link" href="geo:0,0?q=${encodeURIComponent(suchbegriff)}" target="_blank" rel="noopener">${escapeHtml(sichtbar)}</a>`;
+  }
+
+  function textMitAdressLinks(wert) {
+    const text = String(wert ?? '');
+    ADRESSE.lastIndex = 0;
+    let ausgabe = '';
+    let position = 0;
+    let treffer;
+    while ((treffer = ADRESSE.exec(text))) {
+      const [ganz, prefix, strasse, hausnummer] = treffer;
+      if (!IST_STRASSE.test(strasse.trim())) continue;
+      const start = treffer.index;
+      const rest = text.slice(start + ganz.length);
+      const stadt = stadtAusRest(rest);
+      const land = stadt ? (stadt.land ? { name: stadt.land, verbraucht: 0 } : null) : landAusRest(rest);
+      const verbraucht = stadt ? stadt.verbraucht : (land ? land.verbraucht : 0);
+      const adresse = `${strasse} ${hausnummer}`;
+      const landName = stadt?.land || land?.name || '';
+      const sichtbar = adresse + (stadt ? `, ${stadt.text}` : '') + (landName ? `, ${landName}` : '');
+      const suchbegriff = `${adresse}, ${stadt?.name || 'Berlin'}, ${landName || 'Deutschland'}`;
+      ausgabe += escapeHtml(text.slice(position, start + prefix.length))
+        + adressLinkHtml(sichtbar, suchbegriff);
+      position = start + ganz.length + verbraucht;
+      ADRESSE.lastIndex = position;
+    }
+    return ausgabe + escapeHtml(text.slice(position));
+  }
+
   function parseDate(key) {
     const [year, month, day] = key.split('-').map(Number);
     return new Date(year, month - 1, day);
@@ -1100,8 +1168,8 @@
     const mitnehmen = teile.filter((teil) => /mitnehmen/i.test(teil));
     const andere = teile.filter((teil) => !/mitnehmen/i.test(teil));
     return [
-      ...mitnehmen.map((teil) => `<p class="${klasse} mitnehmen">${escapeHtml(teil)}</p>`),
-      ...andere.map((teil) => `<p class="${klasse}">${escapeHtml(teil)}</p>`)
+      ...mitnehmen.map((teil) => `<p class="${klasse} mitnehmen">${textMitAdressLinks(teil)}</p>`),
+      ...andere.map((teil) => `<p class="${klasse}">${textMitAdressLinks(teil)}</p>`)
     ].join('');
   }
 
@@ -1134,7 +1202,7 @@
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
       ${detailsHtml(item)}
       ${raumZeile(item)}
-      ${item.hinweis ? `<p class="event-details">${escapeHtml(item.hinweis)}</p>` : ''}
+      ${item.hinweis ? `<p class="event-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
     </article>`;
   }
 
@@ -1183,7 +1251,7 @@
           <div class="pdf-note">
             <div class="pdf-note-head">${personChips(item)}<time>${escapeHtml(item.startTime)}</time></div>
             <p class="pdf-note-title">${escapeHtml(item.title)}</p>
-            ${item.details ? `<p class="pdf-note-text">${escapeHtml(item.details)}</p>` : ''}
+            ${item.details ? `<p class="pdf-note-text">${textMitAdressLinks(item.details)}</p>` : ''}
           </div>`).join('')}</div>
       </details>`;
   }
@@ -1359,7 +1427,7 @@
             </div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
-            ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}
+            ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
           </div>
         </div>`;
       }).join('') : '<p class="week-empty">Keine Termine</p>'}
@@ -1379,7 +1447,7 @@
          </div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
-         ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}`,
+         ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,
         position,
         start,
         personenGradient(item)
@@ -1458,7 +1526,7 @@
             </div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
-            ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}
+            ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
           </div>
         </div>`;
       }).join('') : '<p class="week-empty">Keine Termine</p>'}
@@ -1476,7 +1544,7 @@
          </div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
-         ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}`,
+         ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,
         position,
         start,
         personenGradient({ personen: [person] })

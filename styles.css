@@ -435,6 +435,9 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 
 .event-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.3; }
 .event-details { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+/* Nur der Adressanteil ist unterstrichen und führt zur Karten-App-Auswahl. */
+.adress-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.adress-link:visited { color: inherit; }
 /* Mitnehmen-Hinweise stehen fett direkt unter der Überschrift, vor allen anderen Texten. */
 .event-details.mitnehmen, .week-details.mitnehmen { color: var(--text); font-weight: 800; }
 
