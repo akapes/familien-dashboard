@@ -1,0 +1,1764 @@
+(() => {
+  'use strict';
+
+  const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
+  const DATA_URL = 'data/dashboard.json';
+  const KALENDER_URL = 'data/kalender.json';
+  const SCHULKALENDER_URL = 'data/schulkalender.json';
+  const KALENDER1_URL = 'data/kalender1.json';
+  const ARBEIT_URL = 'data/arbeit.json';
+  const TIMETABLE_URL = 'data/timetables.json';
+  const MNSPRO_URL = 'data/mnspro.json';
+  const VERTRETUNGEN_URL = 'data/vertretungen.json';
+  const FILTER_KEY = 'familien-dashboard.filter';
+  const SOLO_KEY = 'familien-dashboard.solo';
+  const VIEW_KEY = 'familien-dashboard.view';
+  const PERSONEN_KEY = 'familien-dashboard.personen';
+  const FILTER_COLLAPSED_KEY = 'familien-dashboard.filter-collapsed';
+
+  const FARBEN = ['#6ea8ff', '#ff5c8a', '#a78bfa', '#ff9f43', '#35d0a5', '#4ec5d4', '#f5b942'];
+  const ALLE_FARBE = '#cbd5e1';
+  const PX_PRO_MINUTE = 1;
+  const KARTEN_MINUTEN = 30;
+  const MIN_KARTEN_HOEHE = 16;
+
+  const SOURCES = {
+    calendar: { label: 'Kalender', icon: '📅', color: '#6ea8ff' },
+    timetable: { label: 'Stundenplan', icon: '📚', color: '#35d0a5' },
+    pdf: { label: 'PDF', icon: '📄', color: '#f5b942' },
+    substitution: { label: 'Vertretung', icon: '🔄', color: '#ff5f6d' }
+  };
+
+  const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const WOCHENTAGE = { Mo: 1, Di: 2, Mi: 3, Do: 4, Fr: 5 };
+
+  const elements = {
+    filterPanel: document.getElementById('filterPanel'),
+    filterBar: document.getElementById('filterBar'),
+    filterHint: document.getElementById('filterHint'),
+    filterTip: document.getElementById('filterTip'),
+    filterToggle: document.getElementById('filterToggle'),
+    dateLine: document.getElementById('dateLine'),
+    statusLine: document.getElementById('statusLine'),
+    quellenSection: document.getElementById('quellenSection'),
+    warningSection: document.getElementById('warningSection'),
+    noticeSection: document.getElementById('noticeSection'),
+    content: document.getElementById('content'),
+    tabs: Array.from(document.querySelectorAll('.tab')),
+    personenToggle: document.getElementById('personenToggle'),
+    installBtn: document.getElementById('installBtn'),
+    refreshBtn: document.getElementById('refreshBtn'),
+    syncLine: document.getElementById('syncLine'),
+    toast: document.getElementById('toast'),
+    unlockPanel: document.getElementById('unlockPanel'),
+    unlockForm: document.getElementById('unlockForm'),
+    passwordInput: document.getElementById('passwordInput'),
+    unlockCancel: document.getElementById('unlockCancel'),
+    unlockError: document.getElementById('unlockError'),
+    rememberPassword: document.getElementById('rememberPassword'),
+    lockoutPanel: document.getElementById('lockoutPanel'),
+    lockoutText: document.getElementById('lockoutText'),
+    lockoutBack: document.getElementById('lockoutBack')
+  };
+
+  const state = {
+    items: [],
+    personen: [],
+    quellen: {},
+    dateien: null,
+    passwort: '',
+    credentialVersucht: false,
+    fehlversuche: 0,
+    sperreBis: 0,
+    sperrTimer: null,
+    active: loadFilter(),
+    soloed: loadSolo(),
+    view: loadView(),
+    nachPersonen: loadPersonenModus(),
+    filterCollapsed: loadFilterCollapsed(),
+    warnings: [],
+    quellenFehler: { mns: [], kalender: [] },
+    quellenZeiten: { mns: '', kalender: [] },
+    vertretungsDatum: '',
+    pdfInfos: {},
+    pdfVersuche: {},
+    todayKey: '',
+    installPrompt: null,
+    toastTimer: null,
+    animieren: false,
+    animationsTimer: null,
+    pan: null,
+    panIgnorierenBis: 0,
+    letzteAktualisierung: '',
+    aktualisierungVeraltet: false
+  };
+
+  /* ---------- Hilfsfunktionen ---------- */
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+  }
+
+  function parseDate(key) {
+    const [year, month, day] = key.split('-').map(Number);
+    return new Date(year, month - 1, day);
+  }
+
+  function dateKey(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  function addDays(date, amount) {
+    const result = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    result.setDate(result.getDate() + amount);
+    return result;
+  }
+
+  function startOfWeek(date) {
+    const weekday = (date.getDay() + 6) % 7; // Montag = 0
+    return addDays(date, -weekday);
+  }
+
+  function formatLongDate(date) {
+    return `${WEEKDAYS[date.getDay()]}, ${date.getDate()}. ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  }
+
+  function formatShortDate(date) {
+    return `${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}.`;
+  }
+
+  function zeitSpanneHtml(item) {
+    const ende = item.endTime && minutenAusZeit(item.endTime) > minutenAusZeit(item.startTime)
+      ? `<span class="zeit-ende">${escapeHtml(item.endTime)}</span>`
+      : '';
+    return `<span class="zeitblock${ende ? ' mit-ende' : ''}"><span class="zeit-start">${escapeHtml(item.startTime)}</span>${ende}</span>`;
+  }
+
+  function uhrzeitAusIso(wert) {
+    const zeit = new Date(wert);
+    return Number.isNaN(zeit.getTime()) ? '' :
+      `${String(zeit.getHours()).padStart(2, '0')}:${String(zeit.getMinutes()).padStart(2, '0')} Uhr`;
+  }
+
+  function aktualisiertText(iso) {
+    const zeit = new Date(iso);
+    if (Number.isNaN(zeit.getTime())) return '';
+    const tag = dateKey(zeit) === dateKey(new Date()) ? '' : `${formatShortDate(zeit)} `;
+    return `${tag}${uhrzeitAusIso(iso)}`;
+  }
+
+  function pdfStatusHtml(key, datum) {
+    const info = state.pdfInfos[key];
+    if (info && typeof info === 'object') {
+      const datei = info.datei || (info.pdf ? `downloads/${key}_${info.pdf}` : '');
+      const ansehen = datei
+        ? `<a class="pdf-status-link" href="${escapeHtml(datei)}" target="_blank" rel="noopener">PDF ansehen ↗</a>`
+        : '';
+      const online = info.url
+        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">Online ↗</a>`
+        : '';
+      const zeit = info.heruntergeladen ? ` · geladen ${escapeHtml(uhrzeitAusIso(info.heruntergeladen))}` : '';
+      return `<p class="pdf-status ist-vorhanden" role="status">📄 Vertretungs-PDF vorhanden${zeit} · ${ansehen}${online ? ` · ${online}` : ''}</p>`;
+    }
+    // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
+    if (datum.getDay() === 0 || datum.getDay() === 6) return '';
+    const versuch = state.pdfVersuche[key];
+    const zusatz = versuch ? ` · zuletzt geprüft ${escapeHtml(uhrzeitAusIso(versuch))}` : '';
+    return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}</p>`;
+  }
+
+  function importZeit(meta) {
+    return String(meta?.importiert || meta?.letzterAbruf || '');
+  }
+
+  function hinweis(art, text) {
+    const liste = state.quellenFehler[art];
+    const wert = String(text);
+    if (!liste.includes(wert)) liste.push(wert);
+  }
+
+  function warnungHinzufuegen(text) {
+    const wert = String(text);
+    if (!state.warnings.includes(wert)) state.warnings.push(wert);
+  }
+
+  function personFuerDatei(datei) {
+    const schluessel = {
+      'kalender.json': 'familie',
+      'schulkalender.json': 'schule',
+      'kalender1.json': 'kalender1',
+      'arbeit.json': 'arbeit',
+      'mnspro.json': 'mnspro',
+      'vertretungen.json': 'vertretungen'
+    }[datei];
+    const person = String(state.quellen?.[schluessel]?.person || '').trim();
+    return person && person !== 'Alle' ? person : '';
+  }
+
+  function kalenderName(datei) {
+    const person = personFuerDatei(datei);
+    const zusatz = {
+      'kalender.json': 'Familie',
+      'schulkalender.json': 'Schule',
+      'arbeit.json': 'Arbeit'
+    }[datei] || '';
+    return ['Kalender', person, zusatz].filter(Boolean).join(' ');
+  }
+
+  function letzteUhrzeit(zeiten) {
+    const gueltig = zeiten.filter((zeit) => Number.isFinite(Date.parse(zeit)))
+      .sort((a, b) => Date.parse(b) - Date.parse(a));
+    return gueltig.length ? uhrzeitAusIso(gueltig[0]) : '';
+  }
+
+  function kurzerGrund(text) {
+    const wert = String(text);
+    if (/konnte nicht geladen werden/i.test(wert)) return 'konnte nicht geladen werden';
+    if (/nicht verfügbar/i.test(wert)) return 'nicht verfügbar';
+    if (/fehlgeschlagen/i.test(wert)) return 'fehlgeschlagen';
+    return wert.split(':')[0].slice(0, 70);
+  }
+
+  function quellenStatusHtml() {
+    const mnsFehler = state.quellenFehler.mns;
+    const kalenderFehler = state.quellenFehler.kalender;
+    const mnsZeit = letzteUhrzeit([state.quellenZeiten.mns]);
+    const kalenderZeit = letzteUhrzeit(state.quellenZeiten.kalender);
+    const mnsPerson = personFuerDatei('mnspro.json');
+    const mnsName = `MNSpro${mnsPerson ? ` (${mnsPerson})` : ''}`;
+
+    const mns = mnsFehler.length
+      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}${mnsZeit ? ` · zuletzt geprüft ${escapeHtml(mnsZeit)}` : ''}</p>`
+      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${escapeHtml(mnsName)} erreichbar${mnsZeit ? ` · geladen ${escapeHtml(mnsZeit)}` : ''}</p>`;
+
+    const kalenderMeldungen = kalenderFehler.map((warnung) => {
+      const trenn = warnung.indexOf(': ');
+      const name = trenn >= 0 ? warnung.slice(0, trenn) : 'Kalender';
+      const grund = trenn >= 0 ? warnung.slice(trenn + 2) : warnung;
+      return `${name} unvollständig (${kurzerGrund(grund)})`;
+    });
+    const kalender = kalenderMeldungen.length
+      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${escapeHtml(kalenderMeldungen.join(' · '))}</p>`
+      : `<p class="quellen-status ist-vorhanden" role="status">✅ Kalender aktuell${kalenderZeit ? ` · geladen ${escapeHtml(kalenderZeit)}` : ''}</p>`;
+
+    const aktualisiert = state.letzteAktualisierung
+      ? `<p class="quellen-status ${state.aktualisierungVeraltet ? 'ist-fehlend' : 'ist-vorhanden'}" role="status">${state.aktualisierungVeraltet ? '⚠️ Aktualisierung ausgeblieben' : '🕒 Zuletzt aktualisiert'}: ${escapeHtml(aktualisiertText(state.letzteAktualisierung))}</p>`
+      : '';
+
+    return aktualisiert + mns + kalender;
+  }
+
+  function sortByTime(items) {
+    return items.slice().sort((a, b) =>
+      a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title, 'de')
+    );
+  }
+
+  function isCancelled(item) {
+    const diffEntfall = (item.changes || []).some((aenderung) => aenderung.entfaellt);
+    const text = `${item.title} ${item.details} ${item.hinweis || ''}`;
+    return item.istEntfallen || diffEntfall || /entfällt|fällt aus|abgesagt|geschlossen/i.test(text);
+  }
+
+  function loadPersonList(key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(saved) && saved.every((person) => typeof person === 'string') &&
+          new Set(saved).size === saved.length) {
+        return saved.slice();
+      }
+    } catch (_) { /* gespeicherter Wert nicht lesbar */ }
+    return null;
+  }
+
+  function savePersonList(key, list) {
+    try { localStorage.setItem(key, JSON.stringify(list)); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function loadFilter() {
+    return loadPersonList(FILTER_KEY) || [];
+  }
+
+  function loadSolo() {
+    return loadPersonList(SOLO_KEY) || [];
+  }
+
+  function loadView() {
+    try {
+      const saved = localStorage.getItem(VIEW_KEY);
+      if (saved === 'people') return 'week';
+      if (['today', 'tomorrow', 'week'].includes(saved)) return saved;
+    } catch (_) { /* Speicher nicht verfügbar */ }
+    return 'today';
+  }
+
+  function loadPersonenModus() {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'people') return true;
+      return localStorage.getItem(PERSONEN_KEY) === '1';
+    } catch (_) { /* Speicher nicht verfügbar */ }
+    return false;
+  }
+
+  function alteAnsichtAufraeumen() {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'people') localStorage.setItem(VIEW_KEY, 'week');
+    } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function loadFilterCollapsed() {
+    try {
+      return localStorage.getItem(FILTER_COLLAPSED_KEY) === '1';
+    } catch (_) { /* Speicher nicht verfügbar */ }
+    return false;
+  }
+
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, state.view); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function savePersonenModus() {
+    try { localStorage.setItem(PERSONEN_KEY, state.nachPersonen ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function toast(message) {
+    elements.toast.textContent = message;
+    elements.toast.hidden = false;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 1800);
+  }
+
+  /* ---------- Daten laden ---------- */
+
+  function normalizeItems(raw) {
+    if (!Array.isArray(raw)) throw new Error('Ungültiges Datenformat');
+
+    const items = raw.filter((item) =>
+      item && typeof item.id !== 'undefined' &&
+      typeof item.person === 'string' && item.person.length > 0 &&
+      Object.prototype.hasOwnProperty.call(SOURCES, item.source) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+      /^\d{2}:\d{2}$/.test(item.startTime)
+    ).map((item) => ({
+      id: String(item.id),
+      person: item.person,
+      personen: Array.isArray(item.personen) && item.personen.length
+        ? item.personen.filter((person) => typeof person === 'string' && person.length > 0)
+        : [item.person],
+      source: item.source,
+      date: item.date,
+      startTime: item.startTime,
+      endTime: /^\d{2}:\d{2}$/.test(item.endTime) ? item.endTime : '',
+      title: String(item.title || 'Ohne Titel'),
+      details: String(item.details || ''),
+      isSubstitution: Boolean(item.isSubstitution),
+      sources: Array.isArray(item.sources) && item.sources.length
+        ? item.sources.filter((source) => Object.prototype.hasOwnProperty.call(SOURCES, source))
+        : [item.source],
+      changes: Array.isArray(item.changes)
+        ? item.changes.filter((aenderung) => aenderung && aenderung.feld)
+          .map((aenderung) => ({
+            feld: String(aenderung.feld),
+            alt: String(aenderung.alt || ''),
+            neu: String(aenderung.neu || ''),
+            entfaellt: Boolean(aenderung.entfaellt)
+          }))
+        : [],
+      hinweis: String(item.hinweis || ''),
+      istEntfallen: Boolean(item.istEntfallen)
+    }));
+
+    return sortByTime(items);
+  }
+
+  function kalenderwoche(datum) {
+    const ziel = new Date(Date.UTC(datum.getFullYear(), datum.getMonth(), datum.getDate()));
+    ziel.setUTCDate(ziel.getUTCDate() + 4 - (ziel.getUTCDay() || 7));
+    const jahresanfang = new Date(Date.UTC(ziel.getUTCFullYear(), 0, 1));
+    return Math.ceil((((ziel - jahresanfang) / 86400000) + 1) / 7);
+  }
+
+  function passtZumWochenrhythmus(eintrag, datum) {
+    const modus = eintrag.wochenrhythmus;
+    if (!modus || !['gerade', 'ungerade'].includes(modus)) return true;
+    const istGerade = kalenderwoche(datum) % 2 === 0;
+    return modus === 'gerade' ? istGerade : !istGerade;
+  }
+
+  function istImZeitraum(eintrag, datum) {
+    const tag = dateKey(datum);
+    if (eintrag.gueltigAb && tag < eintrag.gueltigAb) return false;
+    if (eintrag.gueltigBis && tag > eintrag.gueltigBis) return false;
+    return true;
+  }
+
+  function ferienTage(raw) {
+    const tage = new Set();
+    (raw.meta?.ferien || []).forEach((block) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(block.von)) return;
+      const ende = /^\d{4}-\d{2}-\d{2}$/.test(block.bis) ? parseDate(block.bis) : parseDate(block.von);
+      for (let tag = parseDate(block.von); tag <= ende; tag = addDays(tag, 1)) tage.add(dateKey(tag));
+    });
+    return tage;
+  }
+
+  function expandStundenplaene(raw) {
+    if (!raw || !Array.isArray(raw.entries)) throw new Error('Ungültiges Stundenplan-Format');
+
+    const gueltigVon = parseDate(raw.meta?.gueltigVon || '2026-08-01');
+    const gueltigBis = parseDate(raw.meta?.gueltigBis || '2027-07-31');
+    const gesperrteTage = ferienTage(raw);
+    const aenderungen = Array.isArray(raw.aenderungen) ? raw.aenderungen : [];
+    const proWochentag = new Map();
+
+    const eintragHinzufuegen = (eintrag) => {
+      if (!eintrag.person || !/^\d{2}:\d{2}$/.test(eintrag.startTime)) return;
+      (eintrag.wochentage || []).forEach((kuerzel) => {
+        const wochentag = WOCHENTAGE[kuerzel];
+        if (!wochentag) return;
+        if (!proWochentag.has(wochentag)) proWochentag.set(wochentag, []);
+        proWochentag.get(wochentag).push(eintrag);
+      });
+    };
+
+    raw.entries.forEach(eintragHinzufuegen);
+
+    const termine = [];
+    for (let datum = new Date(gueltigVon); datum <= gueltigBis; datum = addDays(datum, 1)) {
+      const tag = dateKey(datum);
+      if (gesperrteTage.has(tag)) continue;
+
+      const aktiveAenderungen = aenderungen.filter((aenderung) => istImZeitraum(aenderung, datum));
+      const ersetzteIds = new Set(aktiveAenderungen.filter((aenderung) => aenderung.ersetzt).map((aenderung) => aenderung.ersetzt));
+      const kandidaten = (proWochentag.get(datum.getDay()) || []).slice();
+
+      aktiveAenderungen.forEach((aenderung) => {
+        const passt = (aenderung.wochentage || []).some((kuerzel) => WOCHENTAGE[kuerzel] === datum.getDay());
+        if (aenderung.aktion !== 'entfernt' && passt) kandidaten.push(aenderung);
+      });
+
+      kandidaten
+        .filter((eintrag) => !ersetzteIds.has(eintrag.id))
+        .filter((eintrag) => istImZeitraum(eintrag, datum))
+        .filter((eintrag) => passtZumWochenrhythmus(eintrag, datum))
+        .forEach((eintrag) => {
+          termine.push({
+            id: `sp-${eintrag.id}-${tag}`,
+            person: eintrag.person,
+            source: 'timetable',
+            date: tag,
+            startTime: eintrag.startTime,
+            endTime: /^\d{2}:\d{2}$/.test(eintrag.endTime) ? eintrag.endTime : '',
+            title: String(eintrag.title || 'Ohne Titel'),
+            details: String(eintrag.details || ''),
+            isSubstitution: false,
+            isInactive: Boolean(eintrag.istInaktiv)
+          });
+        });
+    }
+
+    return termine;
+  }
+
+  function itemSchluessel(item) {
+    return `${item.person}|${item.date}|${item.startTime}|${item.endTime}`;
+  }
+
+  function mergeSchluessel(item) {
+    const personen = personenVon(item).slice()
+      .sort((a, b) => personNamen().indexOf(a) - personNamen().indexOf(b));
+    return `${personen.join('+')}|${item.date}|${item.startTime}`;
+  }
+
+  function eindeutig(werte) {
+    const gesehen = new Set();
+    return werte.filter((wert) => {
+      const schluessel = String(wert || '').trim().toLocaleLowerCase('de');
+      if (!schluessel || gesehen.has(schluessel)) return false;
+      gesehen.add(schluessel);
+      return true;
+    });
+  }
+
+  function textteileZusammen(items, feld) {
+    return eindeutig(items.flatMap((item) =>
+      String(item[feld] || '').split(' · ').map((teil) => teil.trim())
+    )).join(' · ');
+  }
+
+  function titelZusammen(items) {
+    const titel = eindeutig(items.map((item) => item.title)).filter((kandidat) =>
+      !items.some((item) => item.title !== kandidat &&
+        item.title.toLocaleLowerCase('de').includes(kandidat.toLocaleLowerCase('de')))
+    );
+    titel.sort((a, b) => {
+      const aMitAenderung = items.some((item) => item.title === a && (item.changes || []).length);
+      const bMitAenderung = items.some((item) => item.title === b && (item.changes || []).length);
+      return Number(bMitAenderung) - Number(aMitAenderung);
+    });
+    return titel.join(' · ') || items[0].title;
+  }
+
+  function aenderungenZusammen(items) {
+    const ergebnis = [];
+    items.forEach((item) => (item.changes || []).forEach((aenderung) => {
+      const schluessel = [aenderung.feld, aenderung.alt, aenderung.neu, aenderung.entfaellt].join('|');
+      if (!ergebnis.some((vorhanden) =>
+        [vorhanden.feld, vorhanden.alt, vorhanden.neu, vorhanden.entfaellt].join('|') === schluessel
+      )) ergebnis.push(aenderung);
+    }));
+    return ergebnis;
+  }
+
+  function eintraegeZusammenfuehren(items) {
+    const gruppen = new Map();
+    items.forEach((item) => {
+      const schluessel = mergeSchluessel(item);
+      if (!gruppen.has(schluessel)) gruppen.set(schluessel, []);
+      gruppen.get(schluessel).push(item);
+    });
+
+    return Array.from(gruppen.values()).map((gruppe) => {
+      if (gruppe.length === 1) return gruppe[0];
+      const zeitliche = gruppe.map((item) => item.endTime || '').sort();
+      const quellen = eindeutig(gruppe.flatMap((item) =>
+        Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source]
+      ));
+      const personen = eindeutig(gruppe.flatMap(personenVon))
+        .sort((a, b) => personNamen().indexOf(a) - personNamen().indexOf(b));
+
+      return {
+        ...gruppe[0],
+        person: personen[0] || gruppe[0].person,
+        personen: personen.length ? personen : personenVon(gruppe[0]),
+        source: gruppe[0].source,
+        startTime: gruppe.reduce((fruehest, item) => item.startTime < fruehest ? item.startTime : fruehest, gruppe[0].startTime),
+        endTime: zeitliche[zeitliche.length - 1] || gruppe[0].endTime,
+        sources: quellen,
+        title: titelZusammen(gruppe),
+        details: textteileZusammen(gruppe, 'details'),
+        hinweis: textteileZusammen(gruppe, 'hinweis'),
+        changes: aenderungenZusammen(gruppe),
+        isSubstitution: gruppe.some((item) => item.isSubstitution),
+        istEntfallen: gruppe.some((item) => item.istEntfallen),
+        isInactive: gruppe.some((item) => item.isInactive)
+      };
+    });
+  }
+
+  function vertretungenEinbauen(stundenplan, vertretungen) {
+    const planNachSchluessel = new Map();
+    stundenplan.forEach((item) => {
+      const schluessel = itemSchluessel(item);
+      if (!planNachSchluessel.has(schluessel)) planNachSchluessel.set(schluessel, item);
+    });
+
+    const ersetzteIds = new Set();
+    const eingearbeitet = vertretungen.map((vertretung) => {
+      const basis = planNachSchluessel.get(itemSchluessel(vertretung));
+      if (!basis || basis.isSubstitution) return vertretung;
+      ersetzteIds.add(basis.id);
+
+      const entfall = isCancelled(vertretung);
+      const raumTreffer = /Raum\s+([^\s·]+)/i.exec(basis.details);
+      const alterRaum = raumTreffer ? raumTreffer[1] : '';
+
+      // Beim Ausfall bleiben die Werte des Stundenplans durchgestrichen stehen.
+      // Bei einem Wechsel kommen die alten und neuen Werte aus dem Vertretungs-PDF.
+      const diff = entfall
+        ? [
+            { feld: 'Fach', alt: basis.title, neu: '', entfaellt: true },
+            ...(alterRaum ? [{ feld: 'Raum', alt: alterRaum, neu: '', entfaellt: true }] : [])
+          ]
+        : vertretung.changes;
+
+      return {
+        ...basis,
+        id: `${basis.id}--${vertretung.id}`,
+        source: 'substitution',
+        sources: ['timetable', 'substitution'],
+        changes: diff,
+        hinweis: vertretung.hinweis || vertretung.details,
+        details: '',
+        isSubstitution: true,
+        title: basis.title
+      };
+    });
+
+    return stundenplan.filter((item) => !ersetzteIds.has(item.id)).concat(eingearbeitet);
+  }
+
+  function base64ZuBytes(text) {
+    const normalisiert = String(text).replace(/-/g, '+').replace(/_/g, '/');
+    const binär = atob(normalisiert);
+    const bytes = new Uint8Array(binär.length);
+    for (let index = 0; index < binär.length; index += 1) bytes[index] = binär.charCodeAt(index);
+    return bytes;
+  }
+
+  async function entschluesseln(paket, passwort) {
+    const material = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(passwort), 'PBKDF2', false, ['deriveKey']
+    );
+    const schluessel = await crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2', salt: base64ZuBytes(paket.salt),
+        iterations: Number(paket.iterationen) || 1000000, hash: 'SHA-256'
+      },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const klartext = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ZuBytes(paket.iv) }, schluessel, base64ZuBytes(paket.daten)
+    );
+    return JSON.parse(new TextDecoder().decode(klartext));
+  }
+
+  function passwortAbfrage() {
+    return new Promise((resolve) => {
+      elements.unlockPanel.hidden = false;
+      elements.passwordInput.value = '';
+      elements.passwordInput.focus();
+      const absenden = (event) => {
+        event.preventDefault();
+        elements.unlockForm.removeEventListener('submit', absenden);
+        elements.unlockCancel.removeEventListener('click', abbrechen);
+        resolve(elements.passwordInput.value);
+      };
+      const abbrechen = () => {
+        elements.unlockForm.removeEventListener('submit', absenden);
+        elements.unlockCancel.removeEventListener('click', abbrechen);
+        elements.unlockError.hidden = true;
+        resolve('');
+      };
+      elements.unlockForm.addEventListener('submit', absenden);
+      elements.unlockCancel.addEventListener('click', abbrechen);
+    });
+  }
+
+  function warte(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function sperreAusloesen() {
+    elements.unlockPanel.hidden = true;
+    elements.lockoutPanel.hidden = false;
+    state.fehlversuche = 0;
+    state.sperreBis = Date.now() + 15000;
+    elements.lockoutBack.disabled = true;
+
+    if (state.sperrTimer) clearInterval(state.sperrTimer);
+    const aktualisieren = () => {
+      const rest = Math.max(0, Math.ceil((state.sperreBis - Date.now()) / 1000));
+      elements.lockoutText.textContent = rest > 0
+        ? `Bitte warte noch ${rest} Sekunde${rest === 1 ? '' : 'n'}, dann kannst du es erneut versuchen.`
+        : 'Die Eingabe ist wieder möglich.';
+      elements.lockoutBack.disabled = rest > 0;
+      if (rest === 0 && state.sperrTimer) {
+        clearInterval(state.sperrTimer);
+        state.sperrTimer = null;
+      }
+    };
+    aktualisieren();
+    state.sperrTimer = setInterval(aktualisieren, 250);
+  }
+
+  async function gespeichertesPasswort() {
+    if (state.credentialVersucht) return '';
+    state.credentialVersucht = true;
+    if (!navigator.credentials || !window.PasswordCredential) return '';
+    try {
+      const credential = await navigator.credentials.get({ password: true, mediation: 'silent' });
+      return credential && credential.password ? credential.password : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function passwortMerken(passwort) {
+    if (!elements.rememberPassword.checked) return;
+    if (!navigator.credentials || !window.PasswordCredential) {
+      toast('Passwort merken wird von diesem Browser nicht unterstützt.');
+      return;
+    }
+    try {
+      await navigator.credentials.store(new PasswordCredential({
+        id: 'familien-dashboard',
+        name: 'Familien-Dashboard',
+        password: passwort
+      }));
+    } catch (_) {
+      toast('Passwort konnte nicht gespeichert werden.');
+    }
+  }
+
+  async function verschluesselteDateien() {
+    const antwort = await fetch(VERSCHLUESSELT_URL, { cache: 'no-cache' });
+    if (!antwort.ok) return null;
+    const paket = await antwort.json();
+    if (!paket || !paket.daten || !paket.salt || !paket.iv) return null;
+
+    while (true) {
+      const passwort = state.passwort || await gespeichertesPasswort() || await passwortAbfrage();
+      if (!passwort) {
+        elements.unlockPanel.hidden = true;
+        return undefined;
+      }
+      try {
+        const nutzlast = await entschluesseln(paket, passwort);
+        state.passwort = passwort;
+        state.fehlversuche = 0;
+        await passwortMerken(passwort);
+        elements.unlockPanel.hidden = true;
+        elements.unlockError.hidden = true;
+        return nutzlast;
+      } catch (error) {
+        state.passwort = '';
+        state.fehlversuche += 1;
+        elements.unlockError.hidden = false;
+        if (state.fehlversuche >= 3) {
+          sperreAusloesen();
+          return undefined;
+        }
+        const teile = elements.unlockForm.querySelectorAll('input, button');
+        teile.forEach((teil) => { teil.disabled = true; });
+        await warte(Math.min(1000 * 2 ** (state.fehlversuche - 1), 8000));
+        teile.forEach((teil) => { teil.disabled = false; });
+      }
+    }
+  }
+
+  function personenAusDateien(dateien) {
+    const namen = new Set();
+    Object.values(dateien).forEach((inhalt) => {
+      const eintraege = Array.isArray(inhalt)
+        ? inhalt
+        : (inhalt && typeof inhalt === 'object' ? inhalt.entries : []) || [];
+      eintraege.forEach((eintrag) => {
+        if (!eintrag || typeof eintrag !== 'object') return;
+        [eintrag.person, ...(Array.isArray(eintrag.personen) ? eintrag.personen : [])]
+          .filter((name) => typeof name === 'string' && name && name !== 'Alle')
+          .forEach((name) => namen.add(name));
+      });
+    });
+    return Array.from(namen).map((name, index) => ({
+      name, farbe: FARBEN[index % FARBEN.length], rollen: []
+    }));
+  }
+
+  async function dateienLaden(neuLaden = false) {
+    if (state.dateien && !neuLaden) return state.dateien;
+    const nutzlast = await verschluesselteDateien();
+    if (nutzlast === undefined) return undefined;
+    // Wenn der verschlüsselte Block gerade nicht erreichbar ist, bleiben bereits
+    // geladene Termine erhalten – sie werden nicht durch leere Dateien ersetzt.
+    if (!nutzlast && state.dateien) return state.dateien;
+
+    if (nutzlast && Array.isArray(nutzlast.personen)) {
+      state.personen = nutzlast.personen
+        .filter((person) => person && typeof person.name === 'string' && person.name)
+        .map((person, index) => ({
+          name: person.name,
+          farbe: person.farbe || FARBEN[index % FARBEN.length],
+          rollen: Array.isArray(person.rollen) ? person.rollen : []
+        }));
+    }
+
+    if (nutzlast && nutzlast.quellen && typeof nutzlast.quellen === 'object') {
+      state.quellen = nutzlast.quellen;
+    }
+
+    if (nutzlast && nutzlast.dateien && typeof nutzlast.dateien === 'object') {
+      state.dateien = nutzlast.dateien;
+      return state.dateien;
+    }
+    if (state.dateien) return state.dateien;
+
+    const [dashboardResponse, kalenderResponse, schulResponse, kalender1Response,
+      arbeitResponse, stundenplanResponse, mnsproResponse, vertretungenResponse] = await Promise.all([
+      fetch(DATA_URL, { cache: 'no-cache' }),
+      fetch(KALENDER_URL, { cache: 'no-cache' }),
+      fetch(SCHULKALENDER_URL, { cache: 'no-cache' }),
+      fetch(KALENDER1_URL, { cache: 'no-cache' }),
+      fetch(ARBEIT_URL, { cache: 'no-cache' }),
+      fetch(TIMETABLE_URL, { cache: 'no-cache' }),
+      fetch(MNSPRO_URL, { cache: 'no-cache' }),
+      fetch(VERTRETUNGEN_URL, { cache: 'no-cache' })
+    ]);
+    const dateien = {
+      'dashboard.json': dashboardResponse.ok ? await dashboardResponse.json() : [],
+      'timetables.json': stundenplanResponse.ok ? await stundenplanResponse.json() : { entries: [] },
+      'kalender.json': kalenderResponse.ok ? await kalenderResponse.json() : { entries: [] },
+      'schulkalender.json': schulResponse.ok ? await schulResponse.json() : { entries: [] },
+      'kalender1.json': kalender1Response.ok ? await kalender1Response.json() : { entries: [] },
+      'arbeit.json': arbeitResponse.ok ? await arbeitResponse.json() : { entries: [] },
+      'mnspro.json': mnsproResponse.ok ? await mnsproResponse.json() : { entries: [] },
+      'vertretungen.json': vertretungenResponse.ok ? await vertretungenResponse.json() : { entries: [] }
+    };
+    if (!state.personen.length) state.personen = personenAusDateien(dateien);
+    state.dateien = dateien;
+    return dateien;
+  }
+
+  async function loadData(neuLaden = false) {
+    try {
+      state.warnings = [];
+      state.quellenFehler = { mns: [], kalender: [] };
+      state.quellenZeiten = { mns: '', kalender: [] };
+      const dateien = await dateienLaden(neuLaden);
+      if (!dateien) return;
+      const readable = (name) => dateien[name] !== null && dateien[name] !== undefined;
+      const roh = (name) => dateien[name];
+
+      const termine = normalizeItems(Array.isArray(roh('dashboard.json')) ? roh('dashboard.json') : []);
+      const stundenplan = expandStundenplaene(roh('timetables.json') || { entries: [] });
+
+      let kalenderTermine = [];
+      if (readable('kalender.json')) {
+        const inhalt = roh('kalender.json');
+        kalenderTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
+        state.quellenZeiten.kalender.push(importZeit(inhalt.meta));
+        (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
+          hinweis('kalender', `${kalenderName('kalender.json')}: ${String(warnung)}`));
+      } else {
+        hinweis('kalender', `${kalenderName('kalender.json')}: Datei nicht verfügbar – importierte Termine fehlen.`);
+      }
+
+      if (readable('schulkalender.json')) {
+        const inhalt = roh('schulkalender.json');
+        kalenderTermine = kalenderTermine.concat(
+          normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : [])
+        );
+        state.quellenZeiten.kalender.push(importZeit(inhalt.meta));
+        (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
+          hinweis('kalender', `${kalenderName('schulkalender.json')}: ${String(warnung)}`));
+      }
+
+      for (const datei of ['kalender1.json', 'arbeit.json']) {
+        if (!readable(datei)) {
+          hinweis('kalender', `${kalenderName(datei)}: Datei nicht verfügbar – Termine fehlen.`);
+          continue;
+        }
+        const inhalt = roh(datei);
+        kalenderTermine = kalenderTermine.concat(
+          normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : [])
+        );
+        state.quellenZeiten.kalender.push(importZeit(inhalt.meta));
+        (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
+          hinweis('kalender', `${kalenderName(datei)}: ${String(warnung)}`));
+      }
+
+      let mnsproTermine = [];
+      if (readable('mnspro.json')) {
+        const inhalt = roh('mnspro.json');
+        mnsproTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
+        state.quellenZeiten.mns = importZeit(inhalt.meta);
+        (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
+          hinweis('mns', `${personFuerDatei('mnspro.json') || 'MNSpro'}: ${String(warnung)}`));
+      } else {
+        hinweis('mns', `${personFuerDatei('mnspro.json') || 'MNSpro'}: Stundenplan nicht verfügbar – aktuelle Unterrichtstage fehlen.`);
+      }
+
+      let vertretungen = [];
+      if (readable('vertretungen.json')) {
+        const inhalt = roh('vertretungen.json');
+        vertretungen = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
+        (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : [])
+          .forEach((warnung) => warnungHinzufuegen(warnung));
+        state.vertretungsDatum = /^\d{4}-\d{2}-\d{2}$/.test(inhalt.meta?.datum || '') ? inhalt.meta.datum : '';
+        state.pdfInfos = inhalt.meta?.pdfs && typeof inhalt.meta.pdfs === 'object' ? inhalt.meta.pdfs : {};
+        state.pdfVersuche = inhalt.meta?.versuche && typeof inhalt.meta.versuche === 'object' ? inhalt.meta.versuche : {};
+      } else {
+        warnungHinzufuegen('Vertretungsdatei nicht verfügbar – es werden keine Vertretungen angezeigt.');
+        state.vertretungsDatum = '';
+      }
+
+      const importZeiten = [...state.quellenZeiten.kalender, state.quellenZeiten.mns]
+        .map((zeit) => Date.parse(zeit))
+        .filter((zeit) => Number.isFinite(zeit));
+      state.letzteAktualisierung = importZeiten.length
+        ? new Date(Math.max(...importZeiten)).toISOString()
+        : '';
+      state.aktualisierungVeraltet = !!state.letzteAktualisierung
+        && Date.now() - Date.parse(state.letzteAktualisierung) > 90 * 60 * 1000;
+
+      state.active = state.personen.filter((person) => state.active.includes(person.name)).map((person) => person.name);
+      if (!state.active.length) state.active = state.personen.map((person) => person.name);
+      state.soloed = state.soloed.filter((name) => state.personen.some((person) => person.name === name));
+      renderFilter();
+
+      const alleTermine = eintraegeZusammenfuehren(
+        termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
+      );
+      state.items = sortByTime(alleTermine);
+      const datumZusatz = state.vertretungsDatum
+        ? ` · Vertretungen vom ${formatShortDate(parseDate(state.vertretungsDatum))}`
+        : '';
+      elements.syncLine.textContent = `${state.items.length} Termine geladen${datumZusatz} · offline verfügbar`;
+      render();
+    } catch (error) {
+      console.error('Dashboard-Daten konnten nicht geladen werden:', error);
+      showError();
+    }
+  }
+
+  function showError() {
+    elements.quellenSection.hidden = true;
+    elements.quellenSection.innerHTML = '';
+    elements.warningSection.hidden = true;
+    elements.warningSection.innerHTML = '';
+    elements.noticeSection.hidden = true;
+    elements.content.innerHTML = `
+      <div class="empty-state error-state">
+        <div class="empty-icon" aria-hidden="true">⚠️</div>
+        <h2 class="empty-title">Daten konnten nicht geladen werden</h2>
+        <p class="empty-text">Bitte öffne diese Seite über einen lokalen Server oder GitHub Pages und prüfe
+          <code>data/dashboard.json</code>, <code>data/timetables.json</code> und <code>data/vertretungen.json</code>. Beispiel:
+          <code>python3 -m http.server 8000</code> und dann <code>http://127.0.0.1:8000</code> aufrufen.</p>
+      </div>`;
+    elements.statusLine.textContent = 'Keine Verbindung zu den Termindaten.';
+  }
+
+  /* ---------- Filter ---------- */
+
+  function renderFilter() {
+    const buttons = state.personen.map((eintrag) => {
+      const person = eintrag.name;
+      const active = state.active.includes(person);
+      const solo = state.soloed.includes(person);
+      return `<div class="person-control${solo ? ' is-soloed' : ''}" style="--accent:${eintrag.farbe}">
+        <button class="person-btn${active ? ' is-active' : ''}" type="button" data-action="toggle" data-person="${person}"
+          aria-pressed="${active}" aria-label="${person} ein- oder ausblenden"><span class="dot" aria-hidden="true"></span>${person}</button>
+        <button class="solo-btn${solo ? ' is-solo' : ''}" type="button" data-action="solo" data-person="${person}"
+          aria-pressed="${solo}" aria-label="Solo für ${person}" title="Solo für ${person}">S</button>
+      </div>`;
+    });
+
+    const resetActive = state.active.length === state.personen.length && state.soloed.length === 0;
+    buttons.push(`<button class="person-btn all-btn${resetActive ? ' is-active' : ''}" type="button" data-action="all"
+      style="--accent:${ALLE_FARBE}" aria-pressed="${resetActive}" aria-label="Alle Personen anzeigen"><span class="reset-icon" aria-hidden="true">↺</span>Alle</button>`);
+
+    elements.filterBar.innerHTML = buttons.join('');
+    elements.filterHint.textContent = state.soloed.length
+      ? `Solo: ${state.soloed.join(' + ')}`
+      : resetActive
+        ? 'Alle Familienmitglieder'
+        : `Auswahl: ${state.active.join(' + ')}`;
+
+    elements.filterPanel.classList.toggle('is-collapsed', state.filterCollapsed);
+    elements.filterToggle.textContent = state.filterCollapsed ? '⌄' : '⌃';
+    elements.filterToggle.setAttribute('aria-expanded', String(!state.filterCollapsed));
+    elements.filterToggle.setAttribute('aria-label', state.filterCollapsed ? 'Filter wiederherstellen' : 'Filter minimieren');
+    elements.filterToggle.title = state.filterCollapsed ? 'Filter wiederherstellen' : 'Filter minimieren';
+  }
+
+  function toggleFilterCollapse() {
+    state.filterCollapsed = !state.filterCollapsed;
+    try { localStorage.setItem(FILTER_COLLAPSED_KEY, state.filterCollapsed ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
+    renderFilter();
+  }
+
+  function handleFilterAction(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const { action, person } = button.dataset;
+
+    if (action === 'all') {
+      state.soloed = [];
+      state.active = personNamen();
+      toast('Ansicht: alle Familienmitglieder');
+    } else if (action === 'solo') {
+      toggleSolo(person);
+    } else if (action === 'toggle') {
+      if (!togglePerson(person)) return;
+    } else {
+      return;
+    }
+
+    savePersonList(FILTER_KEY, state.active);
+    savePersonList(SOLO_KEY, state.soloed);
+    renderFilter();
+    render();
+  }
+
+  function togglePerson(person) {
+    if (state.active.includes(person)) {
+      if (state.active.length === 1) {
+        toast('Mindestens eine Person bleibt aktiv');
+        return false;
+      }
+      state.active = state.active.filter((active) => active !== person);
+      toast(`${person} ausgeblendet`);
+    } else {
+      state.active = personNamen().filter((active) => active === person || state.active.includes(active));
+      toast(`${person} eingeblendet`);
+    }
+    return true;
+  }
+
+  function toggleSolo(person) {
+    if (state.soloed.includes(person)) {
+      state.soloed = state.soloed.filter((soloed) => soloed !== person);
+      toast(state.soloed.length ? `Solo: ${state.soloed.join(' + ')}` : 'Solo beendet');
+    } else {
+      state.soloed = personNamen().filter((soloed) => soloed === person || state.soloed.includes(soloed));
+      toast(`Solo: ${state.soloed.join(' + ')}`);
+    }
+  }
+
+  function effectivePersons() {
+    return state.soloed.length ? state.soloed : state.active;
+  }
+
+  function personenVon(item) {
+    return Array.isArray(item.personen) && item.personen.length ? item.personen : [item.person];
+  }
+
+  function personNamen() {
+    return state.personen.map((person) => person.name);
+  }
+
+  function personFarbe(person) {
+    if (person === 'Alle') return ALLE_FARBE;
+    const treffer = state.personen.find((eintrag) => eintrag.name === person);
+    if (treffer) return treffer.farbe;
+    const index = Math.max(0, personNamen().indexOf(person));
+    return FARBEN[index % FARBEN.length];
+  }
+
+  function visibleItems() {
+    const persons = effectivePersons();
+    const showAll = persons.length === state.personen.length;
+    return sortByTime(state.items.filter((item) =>
+      showAll || personenVon(item).some((person) => person === 'Alle' || persons.includes(person))
+    ));
+  }
+
+  /* ---------- Darstellungsbausteine ---------- */
+
+  function personChip(person) {
+    return `<span class="person-chip" style="--person-color:${personFarbe(person)}">${escapeHtml(person)}</span>`;
+  }
+
+  function personChips(item) {
+    return personenVon(item).map(personChip).join('');
+  }
+
+  function personenGradient(item) {
+    const personen = personenVon(item);
+    // „Alle“ betrifft jede einzelne Person – die Kante zeigt daher alle Farben.
+    const farbenFuer = personen.length === 1 && personen[0] === 'Alle' ? personNamen() : personen;
+    if (farbenFuer.length === 1) return personFarbe(farbenFuer[0]);
+    return `linear-gradient(to bottom, ${farbenFuer.map((person, index) => {
+      const farbe = personFarbe(person);
+      const von = Math.round((index / farbenFuer.length) * 1000) / 10;
+      const bis = Math.round(((index + 1) / farbenFuer.length) * 1000) / 10;
+      return `${farbe} ${von}% ${bis}%`;
+    }).join(', ')})`;
+  }
+
+  function sourceBadges(item) {
+    const quellen = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
+    return quellen.map((source) => {
+      const meta = SOURCES[source] || SOURCES.calendar;
+      return `<span class="source-badge" style="--source-color:${meta.color}"><span aria-hidden="true">${meta.icon}</span>${meta.label}</span>`;
+    }).join('');
+  }
+
+  function istPdfNotiz(item) {
+    const quellen = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
+    return quellen.every((source) => source === 'pdf');
+  }
+
+  function aenderungZuFeld(item, feld) {
+    return (item.changes || []).find((aenderung) => aenderung.feld === feld) || null;
+  }
+
+  function fachTitelHtml(item) {
+    const fach = aenderungZuFeld(item, 'Fach');
+    if (!fach) return escapeHtml(item.title);
+    const alt = fach.alt ? `<del class="change-alt">${escapeHtml(fach.alt)}</del>` : '';
+    const neu = fach.neu
+      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(fach.neu)}</span>`
+      : '';
+    return alt + neu;
+  }
+
+  // „Mitnehmen“ ist wichtig und steht deshalb direkt unter der Überschrift – fett und vor allen anderen Texten.
+  function detailsHtml(item, klasse = 'event-details') {
+    const teile = String(item.details || '').split(' · ')
+      .map((teil) => teil.trim())
+      .filter(Boolean);
+    const mitnehmen = teile.filter((teil) => /mitnehmen/i.test(teil));
+    const andere = teile.filter((teil) => !/mitnehmen/i.test(teil));
+    return [
+      ...mitnehmen.map((teil) => `<p class="${klasse} mitnehmen">${escapeHtml(teil)}</p>`),
+      ...andere.map((teil) => `<p class="${klasse}">${escapeHtml(teil)}</p>`)
+    ].join('');
+  }
+
+  function raumZeile(item, klasse = 'event-details') {
+    const raum = aenderungZuFeld(item, 'Raum');
+    if (!raum) return '';
+    const alt = raum.alt ? `<del class="change-alt">${escapeHtml(raum.alt)}</del>` : '';
+    const neu = raum.neu
+      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(raum.neu)}</span>`
+      : '';
+    return `<p class="${klasse} raum-details">Raum ${alt}${neu}</p>`;
+  }
+
+  function eventCard(item) {
+    const meta = SOURCES[item.source] || SOURCES.calendar;
+    const cancelled = isCancelled(item);
+    const classes = [
+      'event-card',
+      item.isSubstitution ? 'is-substitution' : '',
+      cancelled ? 'is-cancelled' : '',
+      item.isInactive ? 'is-inactive' : ''
+    ].filter(Boolean).join(' ');
+    const changeBadge = item.isSubstitution || cancelled
+      ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>`
+      : '';
+    const inactiveBadge = item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : '';
+
+    return `<article class="${classes}" style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
+      <div class="event-meta">${sourceBadges(item)}${personChips(item)}${changeBadge}${inactiveBadge}</div>
+      <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
+      ${detailsHtml(item)}
+      ${raumZeile(item)}
+      ${item.hinweis ? `<p class="event-details">${escapeHtml(item.hinweis)}</p>` : ''}
+    </article>`;
+  }
+
+  function timeline(items) {
+    if (!items.length) return '';
+    return `<div class="timeline">${items.map((item) => `
+      <div class="timeline-item">
+        <div class="time-col">${zeitSpanneHtml(item)}</div>
+        ${eventCard(item)}
+      </div>`).join('')}</div>`;
+  }
+
+  function renderWarnings() {
+    if (!state.warnings.length) {
+      elements.warningSection.hidden = true;
+      elements.warningSection.innerHTML = '';
+      return;
+    }
+
+    elements.warningSection.hidden = false;
+    elements.warningSection.innerHTML = `
+      <div class="warning-panel">
+        <div class="warning-head"><span aria-hidden="true">⚠️</span>Hinweise</div>
+        <ul>${state.warnings.map((warnung) => `<li>${escapeHtml(warnung)}</li>`).join('')}</ul>
+      </div>`;
+  }
+
+  function renderQuellenStatus() {
+    elements.quellenSection.hidden = false;
+    elements.quellenSection.innerHTML = quellenStatusHtml();
+  }
+
+  function renderNotices(pdfItems) {
+    if (!pdfItems.length) {
+      elements.noticeSection.hidden = true;
+      elements.noticeSection.innerHTML = '';
+      return;
+    }
+
+    elements.noticeSection.hidden = false;
+    elements.noticeSection.innerHTML = `
+      <details class="notice-panel" open>
+        <summary><span class="notice-icon" aria-hidden="true">📄</span>PDF-Mitteilungen
+          <span class="notice-count">(${pdfItems.length})</span></summary>
+        <div class="notice-body">${pdfItems.map((item) => `
+          <div class="pdf-note">
+            <div class="pdf-note-head">${personChips(item)}<time>${escapeHtml(item.startTime)}</time></div>
+            <p class="pdf-note-title">${escapeHtml(item.title)}</p>
+            ${item.details ? `<p class="pdf-note-text">${escapeHtml(item.details)}</p>` : ''}
+          </div>`).join('')}</div>
+      </details>`;
+  }
+
+  function emptyState(title, text) {
+    return `<div class="empty-state">
+      <div class="empty-icon" aria-hidden="true">🗓️</div>
+      <h2 class="empty-title">${escapeHtml(title)}</h2>
+      <p class="empty-text">${escapeHtml(text)}</p>
+    </div>`;
+  }
+
+  function filterDescription() {
+    if (state.soloed.length) return `Solo: ${state.soloed.join(' + ')}`;
+    return state.active.length === state.personen.length ? 'alle Personen' : state.active.join(' + ');
+  }
+
+  function renderDay(view, label) {
+    const today = new Date();
+    const day = addDays(today, view === 'today' ? 0 : 1);
+    const dayItems = visibleItems().filter((item) => item.date === dateKey(day));
+    const pdfItems = dayItems.filter(istPdfNotiz);
+    const timelineItems = dayItems.filter((item) => !istPdfNotiz(item));
+
+    renderNotices(pdfItems);
+    elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
+    elements.content.innerHTML = pdfStatusHtml(dateKey(day), day) + (timelineItems.length
+      ? timeline(timelineItems)
+      : emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
+  }
+
+  function minutenAusZeit(zeit) {
+    const treffer = /^(\d{1,2}):(\d{2})$/.exec(String(zeit || ''));
+    if (!treffer) return 0;
+    const stunde = Number(treffer[1]);
+    const minute = Number(treffer[2]);
+    return stunde <= 23 && minute <= 59 ? stunde * 60 + minute : 0;
+  }
+
+  function endMinute(item) {
+    const start = minutenAusZeit(item.startTime);
+    const ende = minutenAusZeit(item.endTime);
+    return ende > start ? ende : start + KARTEN_MINUTEN;
+  }
+
+  function istGanztag(item) {
+    const start = minutenAusZeit(item.startTime);
+    const ende = minutenAusZeit(item.endTime);
+    return start === 0 && (!item.endTime || ende >= 1380);
+  }
+
+  function ganztagKarte(item, gradient) {
+    const cancelled = isCancelled(item);
+    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}" style="--person-gradient:${gradient}">
+      ${fachTitelHtml(item)}${sourceBadges(item)}${personChips(item)}
+      ${cancelled ? '<span class="change-badge is-cancelled">ENTFÄLLT</span>' : ''}
+    </div>`;
+  }
+
+  function positionenFür(items) {
+    const sortiert = items.slice().sort((a, b) => minutenAusZeit(a.startTime) - minutenAusZeit(b.startTime));
+    return sortiert.map((item, index) => ({
+      item,
+      index,
+      naechsterStart: index + 1 < sortiert.length ? minutenAusZeit(sortiert[index + 1].startTime) : null
+    }));
+  }
+
+  function zeitKarte(item, zusatz, position, startMinute, gradient) {
+    const cancelled = isCancelled(item);
+    const start = minutenAusZeit(item.startTime);
+    const top = Math.max(0, (start - startMinute) * PX_PRO_MINUTE);
+    const ende = endMinute(item);
+    const sichtbis = position.naechsterStart !== null && position.naechsterStart > start
+      ? Math.min(ende, position.naechsterStart)
+      : ende;
+    const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
+    const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" role="button" tabindex="0" aria-expanded="false" style="${stil}">
+      ${zeitSpanneHtml(item)}
+      <div>${zusatz}</div>
+    </div>`;
+  }
+
+  function zeitachseHtml(spalten) {
+    const alleItems = spalten.reduce((sammlung, spalte) => sammlung.concat(spalte.items), []);
+    if (!alleItems.length) return '';
+
+    const zeitItems = alleItems.filter((item) => !istGanztag(item));
+    const ganztagsItems = alleItems.filter(istGanztag);
+    const vorbereitet = spalten.map((spalte, index) => ({
+      index,
+      kopf: spalte.kopf,
+      karte: spalte.karte,
+      ganztag: spalte.items.filter(istGanztag)
+        .map((item) => (spalte.ganztag
+          ? spalte.ganztag(item)
+          : ganztagKarte(item, personenGradient(item))))
+        .join(''),
+      karten: positionenFür(spalte.items.filter((item) => !istGanztag(item)))
+    }));
+
+    let achse = '';
+    let hoeheStil = '';
+    if (zeitItems.length) {
+      const erster = Math.min(...zeitItems.map((item) => minutenAusZeit(item.startTime)));
+      const letzter = Math.max(...zeitItems.map(endMinute));
+      const start = Math.max(0, Math.floor(erster / 60) * 60 - 60);
+      const ende = Math.min(1440, Math.ceil(letzter / 60) * 60 + 60);
+      const hoehe = Math.max(240, (ende - start) * PX_PRO_MINUTE);
+      hoeheStil = `;--achsen-hoehe:${hoehe}px`;
+      const marken = [];
+      for (let minute = Math.ceil(start / 60) * 60; minute <= ende; minute += 60) {
+        const stunde = String(Math.floor(minute / 60)).padStart(2, '0');
+        marken.push(`<div class="zeitachse-marke" style="top:${(minute - start) * PX_PRO_MINUTE}px">${stunde}:00</div>`);
+      }
+      achse = `<div class="skala" aria-hidden="true">${marken.join('')}</div>
+        ${vorbereitet.map((spalte) => `<div class="spalten-zeit" style="--spalte:${spalte.index}">${spalte.karten
+          .map((position) => spalte.karte(position.item, position, start))
+          .join('')}</div>`).join('')}`;
+    }
+
+    const ganztagZeile = ganztagsItems.length
+      ? `<div class="ganztag-kopf">Ganztag</div>
+         ${vorbereitet.map((spalte) => `<div class="ganztag-zelle" style="--spalte:${spalte.index}">${spalte.ganztag}</div>`).join('')}`
+      : '';
+
+    return `<div class="zeitachse-wrap"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
+      <div class="skala-kopf" aria-hidden="true"></div>
+      ${vorbereitet.map((spalte) => `<div class="spalten-kopf" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('')}
+      ${ganztagZeile}
+      ${achse}
+    </div></div>`;
+  }
+
+  function renderWeek() {
+    const today = new Date();
+    const monday = startOfWeek(today);
+    const sunday = addDays(monday, 6);
+    const from = dateKey(monday);
+    const to = dateKey(sunday);
+    const weekItems = visibleItems().filter((item) => item.date >= from && item.date <= to);
+    const pdfItems = weekItems.filter(istPdfNotiz);
+
+    renderNotices(pdfItems);
+    elements.statusLine.textContent = `${weekItems.length} ${weekItems.length === 1 ? 'Eintrag' : 'Einträge'} diese Woche · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
+
+    const tage = Array.from({ length: 7 }, (_, index) => {
+      const date = addDays(monday, index);
+      const key = dateKey(date);
+      return {
+        date,
+        key,
+        isToday: key === dateKey(today),
+        items: weekItems.filter((item) => item.date === key)
+      };
+    });
+
+    const normaleTage = tage.map((tag) => `<section class="week-day${tag.isToday ? ' is-today' : ''}">
+      <div class="week-day-head">
+        <div><span class="week-day-name">${WEEKDAYS[tag.date.getDay()]}</span>
+          <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
+        <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>
+      </div>
+      ${tag.items.length ? tag.items.map((item) => {
+        const cancelled = isCancelled(item);
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" style="--person-gradient:${personenGradient(item)}">
+          ${zeitSpanneHtml(item)}
+          <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
+            <div class="event-meta">${sourceBadges(item)}${personChips(item)}
+              ${item.isSubstitution || cancelled ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
+              ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
+            </div>
+            ${detailsHtml(item, 'week-details')}
+            ${raumZeile(item, 'week-details')}
+            ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<p class="week-empty">Keine Termine</p>'}
+    </section>`);
+
+    const zeitSpalten = tage.map((tag) => ({
+      kopf: `<div><span class="week-day-name">${WEEKDAYS[tag.date.getDay()]}</span>
+        <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
+        <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>`,
+      items: tag.items,
+      karte: (item, position, start) => zeitKarte(
+        item,
+        `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
+         <div class="event-meta">${sourceBadges(item)}${personChips(item)}
+           ${item.isSubstitution || isCancelled(item) ? `<span class="change-badge${isCancelled(item) ? ' is-cancelled' : ''}">${isCancelled(item) ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
+           ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
+         </div>
+         ${detailsHtml(item, 'week-details')}
+         ${raumZeile(item, 'week-details')}
+         ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}`,
+        position,
+        start,
+        personenGradient(item)
+      ),
+      ganztag: (item) => ganztagKarte(item, personenGradient(item))
+    }));
+
+    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten)}`;
+  }
+
+  function personenTage() {
+    const today = new Date();
+    const heuteKey = dateKey(today);
+
+    if (state.view === 'week') {
+      const monday = startOfWeek(today);
+      return Array.from({ length: 7 }, (_, index) => {
+        const date = addDays(monday, index);
+        const key = dateKey(date);
+        return {
+          date,
+          key,
+          titel: `${WEEKDAYS[date.getDay()]}, ${formatShortDate(date)}`,
+          hinweis: key === heuteKey ? 'Heute' : '',
+          isToday: key === heuteKey,
+          items: visibleItems().filter((item) => item.date === key)
+        };
+      });
+    }
+
+    const date = addDays(today, state.view === 'tomorrow' ? 1 : 0);
+    const key = dateKey(date);
+    return [{
+      date,
+      key,
+      titel: `${WEEKDAYS[date.getDay()]}, ${formatShortDate(date)}`,
+      hinweis: state.view === 'tomorrow' ? 'Morgen' : 'Heute',
+      isToday: state.view === 'today',
+      items: visibleItems().filter((item) => item.date === key)
+    }];
+  }
+
+  function renderPersonenTag(tag) {
+    const personen = personNamen().filter((person) => effectivePersons().includes(person));
+    const spalten = personen.map((person) => ({
+      person,
+      items: tag.items
+        .filter((item) => personenVon(item).includes(person) || personenVon(item).includes('Alle'))
+        .sort((a, b) => a.startTime.localeCompare(b.startTime))
+    }));
+
+    const kopf = `<div class="person-day-head">
+      <div><span class="person-day-name">${tag.titel}</span>
+        ${tag.hinweis ? `<span class="week-day-count">${tag.hinweis}</span>` : ''}</div>
+      <span class="week-day-count">${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
+    </div>`;
+
+    if (!tag.items.length) {
+      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}<p class="week-empty">Keine Termine</p></section>`;
+    }
+
+    const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
+      <div class="person-column-head">
+        ${personChip(person)}
+        <span class="week-day-count">${items.length} ${items.length === 1 ? 'Termin' : 'Termine'}</span>
+      </div>
+      ${items.length ? items.map((item) => {
+        const cancelled = isCancelled(item);
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" style="--person-gradient:${personenGradient({ personen: [person] })}">
+          ${zeitSpanneHtml(item)}
+          <div>
+            <div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
+            <div class="event-meta">${sourceBadges(item)}${personChips(item)}
+              ${item.isSubstitution || cancelled ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
+              ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
+            </div>
+            ${detailsHtml(item, 'week-details')}
+            ${raumZeile(item, 'week-details')}
+            ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<p class="week-empty">Keine Termine</p>'}
+    </section>`).join('');
+
+    const zeitSpalten = spalten.map(({ person, items }) => ({
+      kopf: `${personChip(person)}<span class="week-day-count">${items.length} ${items.length === 1 ? 'Termin' : 'Termine'}</span>`,
+      items,
+      karte: (item, position, start) => zeitKarte(
+        item,
+        `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
+         <div class="event-meta">${sourceBadges(item)}${personChips(item)}
+           ${item.isSubstitution || isCancelled(item) ? `<span class="change-badge${isCancelled(item) ? ' is-cancelled' : ''}">${isCancelled(item) ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
+           ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
+         </div>
+         ${detailsHtml(item, 'week-details')}
+         ${raumZeile(item, 'week-details')}
+         ${item.hinweis ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : ''}`,
+        position,
+        start,
+        personenGradient({ personen: [person] })
+      ),
+      ganztag: (item) => ganztagKarte(item, personenGradient({ personen: [person] }))
+    }));
+
+    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}
+      <div class="normal-ansicht"><div class="people-list">${normaleSpalten}</div></div>
+      ${zeitachseHtml(zeitSpalten)}
+    </section>`;
+  }
+
+  function renderPeople() {
+    const tage = personenTage();
+    const alleItems = tage.reduce((sammlung, tag) => sammlung.concat(tag.items), []);
+    const pdfItems = alleItems.filter(istPdfNotiz);
+
+    renderNotices(pdfItems);
+    const bereich = state.view === 'week'
+      ? 'diese Woche · nach Personen und Tagen'
+      : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
+    elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
+    elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
+  }
+
+  function render() {
+    renderQuellenStatus();
+    renderWarnings();
+    if (state.animieren) {
+      state.animieren = false;
+      elements.content.classList.add('spalten-eintreten');
+      clearTimeout(state.animationsTimer);
+      state.animationsTimer = setTimeout(() => {
+        elements.content.classList.remove('spalten-eintreten');
+      }, 1100);
+    }
+    if (state.nachPersonen) renderPeople();
+    else if (state.view === 'week') renderWeek();
+    else renderDay(state.view, state.view === 'today' ? 'heute' : 'morgen');
+  }
+
+  /* ---------- Initialisierung ---------- */
+
+  function expandedKarteSetzen(karte) {
+    elements.content.querySelectorAll('.zeit-item.is-expanded').forEach((eintrag) => {
+      eintrag.classList.remove('is-expanded');
+      eintrag.setAttribute('aria-expanded', 'false');
+    });
+    if (karte) {
+      karte.classList.add('is-expanded');
+      karte.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function karteVonKlick(event) {
+    const ziel = event.target.closest?.('.spalten-zeit .zeit-item');
+    return ziel && elements.content.contains(ziel) ? ziel : null;
+  }
+
+  function panBeenden() {
+    const pan = state.pan;
+    if (!pan) return;
+    clearTimeout(pan.timer);
+    pan.wrap.classList.remove('ist-pan');
+    state.pan = null;
+  }
+
+  function panAktivieren(pan) {
+    clearTimeout(pan.timer);
+    pan.aktiv = true;
+    pan.wrap.classList.add('ist-pan');
+    try { pan.wrap.setPointerCapture(pan.pointerId); } catch (_) { /* nicht unterstützt */ }
+  }
+
+  function panStarten(event) {
+    const wrap = event.target.closest?.('.zeitachse-wrap');
+    if (!wrap || wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const pan = {
+      wrap,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      scroll: wrap.scrollLeft,
+      timer: null,
+      aktiv: false,
+      bewegt: false
+    };
+    // Longpress oder eine klare horizontale Bewegung startet das Ziehen.
+    pan.timer = setTimeout(() => {
+      if (state.pan === pan) panAktivieren(pan);
+    }, 180);
+    state.pan = pan;
+  }
+
+  function panBewegen(event) {
+    const pan = state.pan;
+    if (!pan || event.pointerId !== pan.pointerId) return;
+    const differenz = event.clientX - pan.x;
+    if (!pan.aktiv) {
+      const vertikal = event.clientY - pan.y;
+      if (Math.abs(differenz) > 8 && Math.abs(differenz) > Math.abs(vertikal)) panAktivieren(pan);
+      else if (Math.abs(vertikal) > 8) { panBeenden(); return; }
+      else return;
+    }
+    if (event.cancelable) event.preventDefault();
+    if (Math.abs(differenz) > 3) pan.bewegt = true;
+    pan.wrap.scrollLeft = pan.scroll - differenz;
+  }
+
+  function panAufheben(event) {
+    const pan = state.pan;
+    if (!pan || (event && event.pointerId !== pan.pointerId)) return;
+    const bewegt = pan.bewegt;
+    panBeenden();
+    // Ein Klick direkt nach dem Ziehen gehört nicht zur Karte – danach tippen geht wieder.
+    if (bewegt) state.panIgnorierenBis = Date.now() + 350;
+  }
+
+  function handleContentClick(event) {
+    if (Date.now() < state.panIgnorierenBis) return;
+    const karte = karteVonKlick(event);
+    if (!karte) { expandedKarteSetzen(null); return; }
+    if (elements.content.querySelector('.zeit-item.is-expanded') === karte) return;
+    expandedKarteSetzen(karte);
+  }
+
+  function handleContentKeydown(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const karte = karteVonKlick(event);
+    if (!karte) return;
+    event.preventDefault();
+    if (elements.content.querySelector('.zeit-item.is-expanded') === karte) return;
+    expandedKarteSetzen(karte);
+  }
+
+  function bindEvents() {
+    elements.content.addEventListener('click', handleContentClick);
+    elements.content.addEventListener('keydown', handleContentKeydown);
+    elements.content.addEventListener('pointerdown', panStarten);
+    elements.content.addEventListener('pointermove', panBewegen);
+    elements.content.addEventListener('pointerup', panAufheben);
+    elements.content.addEventListener('pointercancel', panAufheben);
+    elements.filterBar.addEventListener('click', handleFilterAction);
+    elements.filterToggle.addEventListener('click', toggleFilterCollapse);
+
+    elements.tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.view = tab.dataset.view;
+        saveView();
+        elements.tabs.forEach((other) => {
+          const active = other === tab;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-selected', String(active));
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
+      });
+    });
+
+    elements.tabs.forEach((tab) => {
+      const active = tab.dataset.view === state.view;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+
+    const personenModusAnzeigen = () => {
+      elements.personenToggle.setAttribute('aria-pressed', String(state.nachPersonen));
+      elements.personenToggle.textContent = state.nachPersonen ? 'Nach Personen ✓' : 'Nach Personen';
+    };
+    personenModusAnzeigen();
+    elements.personenToggle.addEventListener('click', () => {
+      state.nachPersonen = !state.nachPersonen;
+      state.animieren = true;
+      savePersonenModus();
+      personenModusAnzeigen();
+      render();
+      toast(state.nachPersonen
+        ? 'Termine werden jetzt nach Personen geordnet.'
+        : 'Termine werden wieder nach Tagen geordnet.');
+    });
+
+    elements.installBtn.addEventListener('click', async () => {
+      if (!state.installPrompt) return;
+      state.installPrompt.prompt();
+      await state.installPrompt.userChoice;
+      state.installPrompt = null;
+      elements.installBtn.hidden = true;
+    });
+
+    if (elements.refreshBtn) elements.refreshBtn.addEventListener('click', aktualisieren);
+
+    elements.lockoutBack.addEventListener('click', () => {
+      if (elements.lockoutBack.disabled) return;
+      elements.lockoutPanel.hidden = true;
+      elements.unlockPanel.hidden = false;
+      elements.unlockError.hidden = true;
+      elements.passwordInput.value = '';
+      state.fehlversuche = 0;
+      elements.passwordInput.focus();
+      loadData();
+    });
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      state.installPrompt = event;
+      if (!window.matchMedia('(display-mode: standalone)').matches) elements.installBtn.hidden = false;
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((error) => {
+        console.warn('Service Worker nicht registriert:', error);
+      });
+    });
+  }
+
+  async function aktualisieren() {
+    const button = elements.refreshBtn;
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    const beschriftung = button.textContent;
+    button.textContent = 'Aktualisiere …';
+    try {
+      const antworten = await Promise.all([
+        fetch('./api/refresh-kalender?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null),
+        fetch('./api/refresh-pdf?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null)
+      ]);
+      if (!antworten.some((antwort) => antwort?.ok)) {
+        // Auf GitHub Pages gibt es keinen Server-Import. Die Schaltfläche holt
+        // aber die gerade veröffentlichte Datendatei – ohne einen Lauf zu starten.
+        const vorher = `${state.letzteAktualisierung || ''}|${state.quellenZeiten.mns || ''}|${state.vertretungsDatum || ''}`;
+        await loadData(true);
+        const nachher = `${state.letzteAktualisierung || ''}|${state.quellenZeiten.mns || ''}|${state.vertretungsDatum || ''}`;
+        toast(nachher !== vorher ? 'Neueste Daten geladen.' : 'Keine neueren Daten – Automatik läuft alle 15 Minuten.');
+        return;
+      }
+      await loadData(true);
+      toast('Kalender und Vertretungen aktualisiert.');
+    } catch (error) {
+      toast('Aktualisierung nicht möglich.');
+    } finally {
+      button.disabled = false;
+      button.textContent = beschriftung;
+    }
+  }
+
+  async function hintergrundAktualisierung() {
+    const aufgaben = [
+      fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null)
+    ];
+    // Ab 18 Uhr beim Start prüfen, ob die Pläne für heute/morgen schon da sind.
+    if (new Date().getHours() >= 18) {
+      aufgaben.push(fetch('./api/refresh-pdf', { method: 'POST', cache: 'no-cache' }).catch(() => null));
+    }
+    await Promise.all(aufgaben);
+    if (state.dateien) await loadData(true);
+  }
+
+  function start() {
+    const now = new Date();
+    state.todayKey = dateKey(now);
+    elements.dateLine.textContent = formatLongDate(now);
+    alteAnsichtAufraeumen();
+    bindEvents();
+    registerServiceWorker();
+    loadData();
+    hintergrundAktualisierung();
+
+    // Ansicht wechselt automatisch, wenn ein neuer Tag beginnt.
+    setInterval(() => {
+      const key = dateKey(new Date());
+      if (key !== state.todayKey) {
+        state.todayKey = key;
+        elements.dateLine.textContent = formatLongDate(new Date());
+        render();
+      }
+    }, 60000);
+  }
+
+  start();
+})();

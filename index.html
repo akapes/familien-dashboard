@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1324">
+  <meta name="description" content="Familien-Dashboard mit Stundenplan, Kalender, PDF-Notizen und Vertretungen.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Familien-Dashboard</title>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="header-top">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <div>
+            <p class="eyebrow">Unser</p>
+            <h1>Familien-Dashboard</h1>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="refreshBtn" class="refresh-btn" type="button" title="Kalender und Vertretungen jetzt abrufen">↻ Aktualisieren</button>
+          <button id="installBtn" class="install-btn" type="button" hidden>Installieren</button>
+        </div>
+      </div>
+      <p id="dateLine" class="date-line" aria-live="polite"></p>
+      <p class="header-subline">Stundenplan · Kalender · PDF-Notizen · Vertretungen</p>
+    </header>
+
+    <section id="filterPanel" class="filter-panel" aria-label="Personenfilter">
+      <div class="filter-head">
+        <span class="filter-label">Filter</span>
+        <span id="filterHint" class="filter-hint">Alle Familienmitglieder</span>
+        <button id="filterToggle" class="filter-toggle" type="button" aria-expanded="true"
+          aria-controls="filterBar filterTip" aria-label="Filter minimieren" title="Filter minimieren">⌃</button>
+      </div>
+      <div id="filterBar" class="filter-bar" role="group" aria-label="Personen filtern"></div>
+      <p id="filterTip" class="filter-tip">Name: Person ein-/ausblenden · „S“: Solo schalten · „Alle“ setzt zurück.</p>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Ansicht wählen">
+      <button class="tab is-active" type="button" role="tab" data-view="today" aria-selected="true">Heute</button>
+      <button class="tab" type="button" role="tab" data-view="tomorrow" aria-selected="false">Morgen</button>
+      <button class="tab" type="button" role="tab" data-view="week" aria-selected="false">Woche</button>
+      <button id="personenToggle" class="personen-toggle" type="button" aria-pressed="false"
+        title="Termine nach Personen ordnen">Nach Personen</button>
+    </nav>
+
+    <main>
+      <section id="unlockPanel" class="unlock-panel" hidden aria-label="Dashboard entsperren">
+        <h2>Dashboard entsperren</h2>
+        <p>Die Termine sind verschlüsselt. Gib dein Passwort ein.</p>
+        <form id="unlockForm">
+          <label class="unlock-label" for="passwordInput">Passwort</label>
+          <input id="benutzername" name="username" type="text" autocomplete="username" value="familien-dashboard" hidden readonly>
+          <div class="unlock-row">
+            <input id="passwordInput" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Entsperren</button>
+            <button id="unlockCancel" class="unlock-cancel" type="button">Abbrechen</button>
+          </div>
+          <div class="unlock-remember">
+            <label><input id="rememberPassword" type="checkbox"> Passwort auf diesem Gerät merken</label>
+          </div>
+        </form>
+        <p id="unlockError" class="unlock-error" hidden>Falsches Passwort. Bitte noch einmal versuchen.</p>
+      </section>
+      <section id="lockoutPanel" class="unlock-panel lockout-panel" hidden aria-label="Zugriff vorübergehend gesperrt">
+        <h2>Zu viele Fehlversuche</h2>
+        <p id="lockoutText">Bitte warte einen Moment.</p>
+        <div class="unlock-row">
+          <button id="lockoutBack" type="button" disabled>Hauptseite öffnen</button>
+        </div>
+      </section>
+      <p id="statusLine" class="status-line" role="status"></p>
+      <section id="quellenSection" class="quellen-section" hidden aria-label="Status der Datenquellen"></section>
+      <section id="warningSection" class="warning-section" hidden aria-label="Hinweise zum Vertretungsplan"></section>
+      <section id="noticeSection" class="notice-section" hidden aria-label="PDF-Mitteilungen"></section>
+      <section id="content" aria-live="polite"></section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Datenquellen: <code>dashboard.json</code> · <code>timetables.json</code> · <code>vertretungen.json</code></span>
+      <span id="syncLine">Offline verfügbar nach dem ersten Laden</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+name: Dashboard aktualisieren
+
+# Läuft alle 15 Minuten. Der MNSpro-Refresh-Token hält nur eine Stunde,
+# deshalb braucht die Rotierung mehrere Versuche innerhalb dieses Fensters.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: familien-dashboard-aktualisierung
+  cancel-in-progress: false
+
+jobs:
+  aktualisieren:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dateien auschecken
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python-Bibliotheken installieren
+        run: python -m pip install pypdf cryptography
+
+      - name: Geheimnisse als lokale .env.local bereitstellen
+        env:
+          MNSPRO_BENUTZER: ${{ secrets.MNSPRO_BENUTZER }}
+          MNSPRO_PASSWORT: ${{ secrets.MNSPRO_PASSWORT }}
+        run: |
+          {
+            echo "KALENDER_ICS_URL=${{ secrets.KALENDER_ICS_URL }}"
+            echo "SCHULKALENDER_ICS_URL=${{ secrets.SCHULKALENDER_ICS_URL }}"
+            echo "PERSON1_KALENDER_ICS_URL=${{ secrets.PERSON1_KALENDER_ICS_URL }}"
+            echo "ARBEIT_KALENDER_ICS_URL=${{ secrets.ARBEIT_KALENDER_ICS_URL }}"
+            echo "MNSPRO_REFRESH_TOKEN=${{ secrets.MNSPRO_REFRESH_TOKEN }}"
+            echo "MNSPRO_TENANT_ID=${{ secrets.MNSPRO_TENANT_ID }}"
+            echo "MNSPRO_ORGANIZATION_ID=${{ secrets.MNSPRO_ORGANIZATION_ID }}"
+            echo "MNSPRO_USER_ID=${{ secrets.MNSPRO_USER_ID }}"
+            echo "MNSPRO_SCHULJAHR=${{ secrets.MNSPRO_SCHULJAHR }}"
+            echo "DASHBOARD_PASSWORT=${{ secrets.DASHBOARD_PASSWORT }}"
+          } > .env.local
+          printf 'MNSPRO_BENUTZER=%s\n' "$MNSPRO_BENUTZER" >> .env.local
+          printf 'MNSPRO_PASSWORT=%s\n' "$MNSPRO_PASSWORT" >> .env.local
+          chmod 600 .env.local
+
+      - name: Lokale Konfigurationsdateien aus Secrets erzeugen
+        env:
+          PERSONEN_JSON: ${{ secrets.PERSONEN_JSON }}
+          QUELLEN_JSON: ${{ secrets.QUELLEN_JSON }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          basis = Path('konfiguration/quellen')
+          basis.mkdir(parents=True, exist_ok=True)
+          Path('konfiguration/personen.json').write_text(os.environ['PERSONEN_JSON'], encoding='utf-8')
+          quellen = json.loads(os.environ['QUELLEN_JSON'])
+          for name, inhalt in quellen.items():
+              (basis / f'{name}.json').write_text(
+                  json.dumps(inhalt, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
+              )
+          print(f'{len(quellen)} Quell-Zuordnungen geschrieben.')
+          PY
+
+      - name: Letzte veröffentlichte Daten wiederherstellen
+        run: |
+          python3 scripts/entschluesseln.py || echo "Hinweis – keine früheren Daten wiederherstellbar"
+
+      - name: Kalender importieren
+        run: |
+          python3 scripts/kalender.py || echo "Warnung: Familienkalender fehlgeschlagen"
+          python3 scripts/kalender.py --kalender schule || echo "Warnung: Schulkalender fehlgeschlagen"
+          python3 scripts/kalender.py --kalender p1 || echo "Warnung: Kalender 1 fehlgeschlagen"
+          python3 scripts/kalender.py --kalender arbeit || echo "Warnung: Arbeitskalender fehlgeschlagen"
+
+      - name: MNSpro importieren
+        run: |
+          if [ -n "${{ secrets.MNSPRO_REFRESH_TOKEN }}" ]; then
+            python3 scripts/mnspro.py || echo "Warnung: MNSpro fehlgeschlagen – alte Termine bleiben erhalten"
+          else
+            echo "MNSPRO_REFRESH_TOKEN fehlt – MNSpro wird übersprungen"
+          fi
+
+      - name: Vertretungsplan importieren
+        run: |
+          OPTIONEN="--auto"
+          STUNDE=$(TZ=Europe/Berlin date +%H)
+          if [ "$STUNDE" -ge 18 ]; then OPTIONEN="$OPTIONEN --abend"; fi
+          python3 scripts/vertretungsplan.py $OPTIONEN || echo "Warnung: Vertretungsplan fehlgeschlagen"
+
+      - name: Daten verschlüsseln
+        run: python3 scripts/verschluesseln.py
+
+      - name: Neue Daten veröffentlichen
+        run: |
+          git config user.name "Dashboard Automation"
+          git config user.email "actions@github.com"
+          git add data/verschluesselt.json
+          if git diff --cached --quiet; then
+            echo "Keine Datenänderungen"
+          else
+            git commit -m "Automatische Daten aktualisieren"
+            git push
+          fi
+
+      - name: Rotierten MNSpro-Refresh-Token zurückspeichern
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Hinweis: GH_PAT fehlt – der rotierte MNSpro-Token wurde nicht gespeichert."
+            echo "Der nächste Lauf braucht dann einen frischen Token."
+            exit 0
+          fi
+          TOKEN=$(sed -n 's/^MNSPRO_REFRESH_TOKEN=//p' .env.local | head -n 1)
+          if [ -n "$TOKEN" ]; then
+            gh secret set MNSPRO_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" --body "$TOKEN"
+            echo "Rotierter MNSpro-Token gespeichert."
+          fi
+
+      - name: Lauf fehlgeschlagen
+        if: failure()
+        run: echo "::error::Dashboard-Aktualisierung fehlgeschlagen – Details in diesem Lauf ansehen."
