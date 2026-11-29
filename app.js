@@ -115,6 +115,10 @@
     'giu'
   );
   const IST_STRASSE = new RegExp(STRASSENART + '$', 'iu');
+  // Standardort für alle Schulstunden der schulischen Quelle (auch Vertretungen).
+  // Der Name der Person steht im verschlüsselten Quellenblock, nicht hier im Code.
+  const SCHUL_ADRESSE = 'Werner-von-Siemens-Gymnasium, Beskidenstraße 1, 14129 Berlin';
+  const SCHULQUELLEN = ['timetable', 'substitution', 'pdf'];
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
   const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
 
@@ -168,6 +172,29 @@
       ADRESSE.lastIndex = position;
     }
     return ausgabe + escapeHtml(text.slice(position));
+  }
+
+  function hatAdresse(text) {
+    ADRESSE.lastIndex = 0;
+    let treffer;
+    while ((treffer = ADRESSE.exec(String(text || '')))) {
+      if (IST_STRASSE.test(treffer[2].trim())) return true;
+    }
+    return false;
+  }
+
+  function istSchulTermin(item) {
+    const quellen = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
+    if (!quellen.some((quelle) => SCHULQUELLEN.includes(quelle))) return false;
+    const schulPersonen = [state.quellen?.schule?.person, state.quellen?.vertretungen?.person]
+      .filter((person) => typeof person === 'string' && person);
+    return personenVon(item).some((person) => schulPersonen.includes(person));
+  }
+
+  function schulAdresseErfgaenzen(item) {
+    if (!istSchulTermin(item)) return item;
+    if (hatAdresse(item.details) || hatAdresse(item.hinweis)) return item;
+    return { ...item, details: [item.details, SCHUL_ADRESSE].filter(Boolean).join(' · ') };
   }
 
   function parseDate(key) {
@@ -965,7 +992,7 @@
 
       const alleTermine = eintraegeZusammenfuehren(
         termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
-      );
+      ).map(schulAdresseErfgaenzen);
       state.items = sortByTime(alleTermine);
       const datumZusatz = state.vertretungsDatum
         ? ` · Vertretungen vom ${formatShortDate(parseDate(state.vertretungsDatum))}`
