@@ -1525,7 +1525,8 @@
       ganztag: (item) => ganztagKarte(item, personenGradient(item))
     }));
 
-    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten)}`;
+    elements.content.innerHTML = pdfStatusHtml(dateKey(today), today)
+      + `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten)}`;
   }
 
   function personenTage() {
@@ -1629,6 +1630,7 @@
   }
 
   function renderPeople() {
+    const today = new Date();
     const tage = personenTage();
     const alleItems = tage.reduce((sammlung, tag) => sammlung.concat(tag.items), []);
     const pdfItems = alleItems.filter(istPdfNotiz);
@@ -1638,7 +1640,8 @@
       ? 'diese Woche · nach Personen und Tagen'
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
     elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
-    elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
+    elements.content.innerHTML = pdfStatusHtml(dateKey(today), today)
+      + tage.map((tag) => renderPersonenTag(tag)).join('');
   }
 
   function render() {

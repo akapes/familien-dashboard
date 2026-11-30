@@ -275,7 +275,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 
 .status-line { margin: 0 4px 10px; min-height: 18px; color: var(--muted); font-size: 12px; }
 
-/* PDF-Status direkt über dem Zeitstrahl von Heute/Morgen */
+/* PDF-Status direkt über der Terminansicht, in allen Tabs */
 .pdf-status {
   margin: 0 0 12px;
   padding: 9px 12px;
