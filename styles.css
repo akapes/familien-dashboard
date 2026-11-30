@@ -827,22 +827,25 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   text-align: center;
 }
 
-/* Personen-Ansicht: Quellen und Personen nur als kleine Symbole oben rechts.
-   Beim Hovern oder Fokussieren klappt das jeweilige Symbol auf. */
-.person-day .normal-ansicht .week-item > div { padding-right: 52px; }
-.person-day .spalten-zeit .week-item > div { padding-right: 20px; }
+/* Personen-Ansicht: Quellen, Personen und Änderungen nur als kleine Symbole
+   unten rechts. Beim Hovern oder Fokussieren klappt das jeweilige Symbol auf. */
+.person-day .normal-ansicht .week-item > div { padding-right: 52px; padding-bottom: 18px; }
+.person-day .spalten-zeit .week-item > div { padding-right: 20px; padding-bottom: 18px; }
 .person-day .week-item .event-meta {
   position: absolute;
-  top: 3px;
-  right: 6px;
+  bottom: 4px;
+  right: 15px;
+  top: auto;
   z-index: 2;
   display: flex;
   flex-wrap: nowrap;
+  justify-content: flex-end;
   gap: 3px;
   margin: 0;
-  max-width: calc(100% - 12px);
+  max-width: calc(100% - 18px);
   overflow: visible;
 }
+.person-day .normal-ansicht .week-item .event-meta { right: 6px; }
 .person-day .week-item .source-badge,
 .person-day .week-item .person-chip {
   max-width: 17px;
@@ -857,6 +860,17 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   transition: max-width .16s ease;
 }
 .person-day .week-item .person-chip::before { width: 5px; height: 5px; }
+.person-day .week-item .change-badge,
+.person-day .week-item .inactive-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 6px;
+  font-size: 9px;
+  line-height: 15px;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
 .person-day .week-item .event-meta:hover,
 .person-day .week-item .event-meta:focus-within { z-index: 4; }
 .person-day .week-item .event-meta:hover .source-badge,
@@ -864,10 +878,11 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item .event-meta:focus-within .source-badge,
 .person-day .week-item .event-meta:focus-within .person-chip { max-width: 200px; }
 .person-day .normal-ansicht .week-item.is-expanded > div,
-.person-day .spalten-zeit .week-item.is-expanded > div { padding-right: 0; }
+.person-day .spalten-zeit .week-item.is-expanded > div { padding-right: 0; padding-bottom: 0; }
 .person-day .week-item.is-expanded .event-meta {
   position: static;
   flex-wrap: wrap;
+  justify-content: flex-start;
   max-width: none;
   margin: 3px 0 0;
 }
