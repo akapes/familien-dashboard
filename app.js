@@ -1619,12 +1619,34 @@
   function expandedKarteSetzen(karte) {
     elements.content.querySelectorAll('.zeit-item.is-expanded').forEach((eintrag) => {
       eintrag.classList.remove('is-expanded');
+      eintrag.style.removeProperty('min-height');
       eintrag.setAttribute('aria-expanded', 'false');
     });
     if (karte) {
+      // Die aufgeklappte Karte darf nie kleiner werden als vor dem Antippen.
+      const hoeheVorher = karte.getBoundingClientRect().height;
+      karte.style.minHeight = `${hoeheVorher}px`;
       karte.classList.add('is-expanded');
       karte.setAttribute('aria-expanded', 'true');
     }
+  }
+
+  function istAllesLesbar(karte) {
+    const titel = karte.querySelector('.week-title');
+    if (titel && titel.scrollHeight > titel.clientHeight + 1) return false;
+    if (karte.scrollHeight > karte.clientHeight + 1) return false;
+    return !Array.from(karte.querySelectorAll('.week-details, .event-meta')).some((teil) =>
+      getComputedStyle(teil).display === 'none' && teil.textContent.trim()
+    );
+  }
+
+  function karteAntippen(karte) {
+    if (!karte) { expandedKarteSetzen(null); return; }
+    if (elements.content.querySelector('.zeit-item.is-expanded') === karte) return;
+    // Schon vollständig lesbar? Dann nichts vergrößern – und eine andere
+    // aufgeklappte Karte schließen, damit weiterhin nur eine offen ist.
+    if (istAllesLesbar(karte)) { expandedKarteSetzen(null); return; }
+    expandedKarteSetzen(karte);
   }
 
   function karteVonKlick(event) {
@@ -1695,9 +1717,7 @@
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
     const karte = karteVonKlick(event);
-    if (!karte) { expandedKarteSetzen(null); return; }
-    if (elements.content.querySelector('.zeit-item.is-expanded') === karte) return;
-    expandedKarteSetzen(karte);
+    karteAntippen(karte);
   }
 
   function handleContentKeydown(event) {
@@ -1705,8 +1725,7 @@
     const karte = karteVonKlick(event);
     if (!karte) return;
     event.preventDefault();
-    if (elements.content.querySelector('.zeit-item.is-expanded') === karte) return;
-    expandedKarteSetzen(karte);
+    karteAntippen(karte);
   }
 
   function bindEvents() {
