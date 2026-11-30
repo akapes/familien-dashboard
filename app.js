@@ -115,10 +115,13 @@
     'giu'
   );
   const IST_STRASSE = new RegExp(STRASSENART + '$', 'iu');
-  // Standardort für alle Schulstunden der schulischen Quelle (auch Vertretungen).
-  // Der Name der Person steht im verschlüsselten Quellenblock, nicht hier im Code.
-  const SCHUL_ADRESSE = 'Werner-von-Siemens-Gymnasium, Beskidenstraße 1, 14129 Berlin';
-  const SCHULQUELLEN = ['timetable', 'substitution', 'pdf'];
+  // Standardorte für Schulstunden. Die Person steht im verschlüsselten
+  // Quellenblock, nicht hier im öffentlichen Code.
+  const STANDARD_ADRESSEN = {
+    schule: 'Werner-von-Siemens-Gymnasium, Beskidenstraße 1, 14129 Berlin',
+    mnspro: 'Mühlenau-Grundschule, Molsheimer Str. 7, 14195 Berlin'
+  };
+  const ADRESSQUELLEN = ['timetable', 'substitution', 'pdf'];
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
   const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
 
@@ -183,18 +186,25 @@
     return false;
   }
 
-  function istSchulTermin(item) {
+  function standardAdresseFuer(item) {
     const quellen = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
-    if (!quellen.some((quelle) => SCHULQUELLEN.includes(quelle))) return false;
-    const schulPersonen = [state.quellen?.schule?.person, state.quellen?.vertretungen?.person]
-      .filter((person) => typeof person === 'string' && person);
-    return personenVon(item).some((person) => schulPersonen.includes(person));
+    if (!quellen.some((quelle) => ADRESSQUELLEN.includes(quelle))) return '';
+    const personen = personenVon(item);
+    const zuordnung = state.quellen || {};
+    for (const schluessel of ['schule', 'vertretungen', 'mnspro']) {
+      const person = zuordnung[schluessel]?.person;
+      if (person && personen.includes(person)) {
+        return STANDARD_ADRESSEN[schluessel === 'mnspro' ? 'mnspro' : 'schule'];
+      }
+    }
+    return '';
   }
 
-  function schulAdresseErfgaenzen(item) {
-    if (!istSchulTermin(item)) return item;
+  function standardAdresseErfgaenzen(item) {
+    const adresse = standardAdresseFuer(item);
+    if (!adresse) return item;
     if (hatAdresse(item.details) || hatAdresse(item.hinweis)) return item;
-    return { ...item, details: [item.details, SCHUL_ADRESSE].filter(Boolean).join(' · ') };
+    return { ...item, details: [item.details, adresse].filter(Boolean).join(' · ') };
   }
 
   function parseDate(key) {
@@ -992,7 +1002,7 @@
 
       const alleTermine = eintraegeZusammenfuehren(
         termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
-      ).map(schulAdresseErfgaenzen);
+      ).map(standardAdresseErfgaenzen);
       state.items = sortByTime(alleTermine);
       const datumZusatz = state.vertretungsDatum
         ? ` · Vertretungen vom ${formatShortDate(parseDate(state.vertretungsDatum))}`
