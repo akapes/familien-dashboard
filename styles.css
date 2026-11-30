@@ -696,31 +696,22 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .spalten-zeit .week-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .spalten-zeit .week-item::before { top: 0; bottom: 0; }
 .spalten-zeit .zeitblock { float: left; margin: 0 6px 0 0; }
-/* Drei Zeilen sind in der Zeitachse standardmäßig lesbar: Fach, Quellen, Raum/Ort. */
-.spalten-zeit .week-details { display: none; }
+/* Der ganze Termininhalt liegt in der Karte. Die Scrollbar umfasst damit genau
+   das, was nach dem Antippen vollständig sichtbar wäre. */
+.spalten-zeit .week-details { display: block; }
 .spalten-zeit .event-meta {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 4px;
-  overflow: hidden;
-  max-height: 18px;
   margin: 2px 0 0;
 }
 .spalten-zeit .event-meta > * { flex: 0 0 auto; }
 .spalten-zeit .raum-details {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  overflow: hidden;
   margin: 2px 0 0;
   font-size: 10.5px;
   line-height: 1.2;
 }
 .spalten-zeit .week-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
   font-size: 12px;
   line-height: 1.25;
 }
