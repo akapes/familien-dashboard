@@ -827,6 +827,53 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   text-align: center;
 }
 
+/* Personen-Ansicht: Quellen und Personen nur als kleine Symbole oben rechts.
+   Beim Hovern oder Fokussieren klappt das jeweilige Symbol auf. */
+.person-day .normal-ansicht .week-item > div { padding-right: 52px; }
+.person-day .spalten-zeit .week-item > div { padding-right: 20px; }
+.person-day .week-item .event-meta {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin: 0;
+  max-width: calc(100% - 12px);
+  overflow: visible;
+}
+.person-day .week-item .source-badge,
+.person-day .week-item .person-chip {
+  max-width: 17px;
+  height: 15px;
+  line-height: 15px;
+  padding: 0 3px;
+  gap: 2px;
+  border-radius: 5px;
+  font-size: 9px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width .16s ease;
+}
+.person-day .week-item .person-chip::before { width: 5px; height: 5px; }
+.person-day .week-item .event-meta:hover,
+.person-day .week-item .event-meta:focus-within { z-index: 4; }
+.person-day .week-item .event-meta:hover .source-badge,
+.person-day .week-item .event-meta:hover .person-chip,
+.person-day .week-item .event-meta:focus-within .source-badge,
+.person-day .week-item .event-meta:focus-within .person-chip { max-width: 200px; }
+.person-day .normal-ansicht .week-item.is-expanded > div,
+.person-day .spalten-zeit .week-item.is-expanded > div { padding-right: 0; }
+.person-day .week-item.is-expanded .event-meta {
+  position: static;
+  flex-wrap: wrap;
+  max-width: none;
+  margin: 3px 0 0;
+}
+.person-day .week-item.is-expanded .source-badge,
+.person-day .week-item.is-expanded .person-chip { max-width: 200px; }
+
 /* Größere Displays */
 @media (min-width: 620px) {
   .app { padding-top: 26px; }

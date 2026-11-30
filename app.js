@@ -1174,7 +1174,8 @@
   /* ---------- Darstellungsbausteine ---------- */
 
   function personChip(person) {
-    return `<span class="person-chip" style="--person-color:${personFarbe(person)}">${escapeHtml(person)}</span>`;
+    const name = escapeHtml(person);
+    return `<span class="person-chip" style="--person-color:${personFarbe(person)}" title="${name}" data-label="${name}"><span class="marker-label">${name}</span></span>`;
   }
 
   function personChips(item) {
@@ -1198,7 +1199,8 @@
     const quellen = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
     return quellen.map((source) => {
       const meta = SOURCES[source] || SOURCES.calendar;
-      return `<span class="source-badge" style="--source-color:${meta.color}"><span aria-hidden="true">${meta.icon}</span>${meta.label}</span>`;
+      const label = escapeHtml(meta.label);
+      return `<span class="source-badge" style="--source-color:${meta.color}" title="${label}" data-label="${label}"><span aria-hidden="true">${meta.icon}</span><span class="marker-label">${label}</span></span>`;
     }).join('');
   }
 
