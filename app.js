@@ -265,7 +265,7 @@
     return `${tag}${uhrzeitAusIso(iso)}`;
   }
 
-  function pdfStatusHtml(key, datum) {
+  function pdfStatusHtml(key, datum, nurVorhanden = false) {
     const info = state.pdfInfos[key];
     if (info && typeof info === 'object') {
       const datei = info.datei || (info.pdf ? `downloads/${key}_${info.pdf}` : '');
@@ -280,9 +280,21 @@
     }
     // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
     if (datum.getDay() === 0 || datum.getDay() === 6) return '';
+    if (nurVorhanden) return '';
     const versuch = state.pdfVersuche[key];
     const zusatz = versuch ? ` · zuletzt geprüft ${escapeHtml(uhrzeitAusIso(versuch))}` : '';
     return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}</p>`;
+  }
+
+  function pdfTagesWarnung() {
+    if (state.view === 'week') return '';
+    const datum = addDays(new Date(), state.view === 'tomorrow' ? 1 : 0);
+    const key = dateKey(datum);
+    if (datum.getDay() === 0 || datum.getDay() === 6) return '';
+    if (state.pdfInfos[key] && typeof state.pdfInfos[key] === 'object') return '';
+    const versuch = state.pdfVersuche[key];
+    const zusatz = versuch ? ` · zuletzt geprüft ${uhrzeitAusIso(versuch)}` : '';
+    return `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}`;
   }
 
   function importZeit(meta) {
@@ -1287,8 +1299,12 @@
       </div>`).join('')}</div>`;
   }
 
-  function renderWarnings() {
-    if (!state.warnings.length) {
+  function renderWarnings(zusatz = []) {
+    const alle = state.warnings.slice();
+    for (const warnung of zusatz) {
+      if (warnung && !alle.includes(warnung)) alle.push(warnung);
+    }
+    if (!alle.length) {
       elements.warningSection.hidden = true;
       elements.warningSection.innerHTML = '';
       return;
@@ -1298,7 +1314,7 @@
     elements.warningSection.innerHTML = `
       <div class="warning-panel">
         <div class="warning-head"><span aria-hidden="true">⚠️</span>Hinweise</div>
-        <ul>${state.warnings.map((warnung) => `<li>${escapeHtml(warnung)}</li>`).join('')}</ul>
+        <ul>${alle.map((warnung) => `<li>${escapeHtml(warnung)}</li>`).join('')}</ul>
       </div>`;
   }
 
@@ -1350,7 +1366,7 @@
 
     renderNotices(pdfItems);
     elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
-    elements.content.innerHTML = pdfStatusHtml(dateKey(day), day) + (timelineItems.length
+    elements.content.innerHTML = pdfStatusHtml(dateKey(day), day, true) + (timelineItems.length
       ? timeline(timelineItems)
       : emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
   }
@@ -1642,13 +1658,14 @@
       ? 'diese Woche · nach Personen und Tagen'
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
     elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
-    elements.content.innerHTML = pdfStatusHtml(dateKey(today), today)
+    const pdfTag = state.view === 'week' ? today : tage[0].date;
+    elements.content.innerHTML = pdfStatusHtml(dateKey(pdfTag), pdfTag, state.view !== 'week')
       + tage.map((tag) => renderPersonenTag(tag)).join('');
   }
 
   function render() {
     renderQuellenStatus();
-    renderWarnings();
+    renderWarnings([pdfTagesWarnung()]);
     if (state.animieren) {
       state.animieren = false;
       elements.content.classList.add('spalten-eintreten');
