@@ -15,12 +15,16 @@
   const VIEW_KEY = 'familien-dashboard.view';
   const PERSONEN_KEY = 'familien-dashboard.personen';
   const FILTER_COLLAPSED_KEY = 'familien-dashboard.filter-collapsed';
+  const ZOOM_KEY = 'familien-dashboard.zoom';
+  const ZOOM_MIN = 0.7;
+  const ZOOM_MAX = 1.5;
 
   const FARBEN = ['#6ea8ff', '#ff5c8a', '#a78bfa', '#ff9f43', '#35d0a5', '#4ec5d4', '#f5b942'];
   const ALLE_FARBE = '#cbd5e1';
-  const PX_PRO_MINUTE = 1;
+  // Eine Stunde bekommt 120 px: genug für Fach, Quellen und die erste Raum-/Ortzeile.
+  const PX_PRO_MINUTE = 2;
   const KARTEN_MINUTEN = 30;
-  const MIN_KARTEN_HOEHE = 16;
+  const MIN_KARTEN_HOEHE = 24;
 
   const SOURCES = {
     calendar: { label: 'Kalender', icon: '📅', color: '#6ea8ff' },
@@ -90,6 +94,9 @@
     animationsTimer: null,
     pan: null,
     panIgnorierenBis: 0,
+    zeiger: new Map(),
+    pinch: null,
+    zoom: 1,
     letzteAktualisierung: '',
     aktualisierungVeraltet: false
   };
@@ -422,6 +429,23 @@
       return localStorage.getItem(FILTER_COLLAPSED_KEY) === '1';
     } catch (_) { /* Speicher nicht verfügbar */ }
     return false;
+  }
+
+  function zoomSetzen(wert, speichern = true) {
+    const begrenzt = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wert));
+    state.zoom = Math.round(begrenzt * 100) / 100;
+    document.documentElement.style.setProperty('--ui-zoom', String(state.zoom));
+    if (!speichern) return;
+    try { localStorage.setItem(ZOOM_KEY, String(state.zoom)); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function loadZoom() {
+    let gespeichert = 1;
+    try {
+      const wert = Number(localStorage.getItem(ZOOM_KEY));
+      if (Number.isFinite(wert) && wert > 0) gespeichert = wert;
+    } catch (_) { /* Speicher nicht verfügbar */ }
+    zoomSetzen(gespeichert);
   }
 
   function saveView() {
@@ -1204,9 +1228,18 @@
       .filter(Boolean);
     const mitnehmen = teile.filter((teil) => /mitnehmen/i.test(teil));
     const andere = teile.filter((teil) => !/mitnehmen/i.test(teil));
+    // Die erste Raum-/Ortzeile bleibt in der Zeitachse immer sichtbar.
+    let raumMarkiert = Boolean(aenderungZuFeld(item, 'Raum'));
+    const zeile = (teil, zusatz = '') => {
+      const istRaum = !raumMarkiert && (
+        /^(Raum|Ort|Aula|Halle|Saal|Turnhalle)\b/iu.test(teil) || IST_STRASSE.test(teil)
+      );
+      if (istRaum) raumMarkiert = true;
+      return `<p class="${klasse}${zusatz}${istRaum ? ' raum-details' : ''}">${textMitAdressLinks(teil)}</p>`;
+    };
     return [
-      ...mitnehmen.map((teil) => `<p class="${klasse} mitnehmen">${textMitAdressLinks(teil)}</p>`),
-      ...andere.map((teil) => `<p class="${klasse}">${textMitAdressLinks(teil)}</p>`)
+      ...mitnehmen.map((teil) => zeile(teil, ' mitnehmen')),
+      ...andere.map((teil) => zeile(teil))
     ].join('');
   }
 
@@ -1634,20 +1667,20 @@
     });
     if (karte) {
       // Die aufgeklappte Karte darf nie kleiner werden als vor dem Antippen.
-      const hoeheVorher = karte.getBoundingClientRect().height;
-      karte.style.minHeight = `${hoeheVorher}px`;
+      karte.style.minHeight = `${karte.offsetHeight}px`;
       karte.classList.add('is-expanded');
       karte.setAttribute('aria-expanded', 'true');
     }
   }
 
   function istAllesLesbar(karte) {
-    const titel = karte.querySelector('.week-title');
-    if (titel && titel.scrollHeight > titel.clientHeight + 1) return false;
-    if (karte.scrollHeight > karte.clientHeight + 1) return false;
-    return !Array.from(karte.querySelectorAll('.week-details, .event-meta')).some((teil) =>
-      getComputedStyle(teil).display === 'none' && teil.textContent.trim()
-    );
+    const teile = karte.querySelectorAll('.week-title, .week-details, .event-meta');
+    for (const teil of teile) {
+      if (getComputedStyle(teil).display === 'none' && teil.textContent.trim()) return false;
+      if (teil.scrollHeight > teil.clientHeight + 2) return false;
+      if (teil.scrollWidth > teil.clientWidth + 2) return false;
+    }
+    return karte.scrollHeight <= karte.clientHeight + 2;
   }
 
   function karteAntippen(karte) {
@@ -1680,6 +1713,7 @@
   }
 
   function panStarten(event) {
+    if (state.pinch || state.zeiger.size > 1) return;
     const wrap = event.target.closest?.('.zeitachse-wrap');
     if (!wrap || wrap.scrollWidth <= wrap.clientWidth + 1) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -1724,6 +1758,42 @@
     if (bewegt) state.panIgnorierenBis = Date.now() + 350;
   }
 
+  /* Zwei Finger: auseinanderziehen vergrößert, zusammenziehen packt alles enger. */
+  function pinchAbstand() {
+    const [a, b] = Array.from(state.zeiger.values());
+    return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  }
+
+  function zeigerHinzufuegen(event) {
+    if (event.pointerType === 'mouse') return;
+    state.zeiger.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (state.zeiger.size === 2) {
+      panBeenden();
+      state.panIgnorierenBis = Date.now() + 500;
+      state.pinch = { abstand: pinchAbstand(), zoom: state.zoom };
+    } else if (state.zeiger.size > 2) {
+      state.pinch = null;
+    }
+  }
+
+  function zeigerBewegen(event) {
+    if (!state.zeiger.has(event.pointerId)) return;
+    state.zeiger.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (state.zeiger.size !== 2 || !state.pinch) return;
+    if (event.cancelable) event.preventDefault();
+    zoomSetzen(state.pinch.zoom * (pinchAbstand() / state.pinch.abstand), false);
+  }
+
+  function zeigerEntfernen(event) {
+    state.zeiger.delete(event.pointerId);
+    if (state.zeiger.size < 2 && state.pinch) {
+      state.pinch = null;
+      state.panIgnorierenBis = Date.now() + 500;
+      zoomSetzen(state.zoom);
+      toast(`Zeige ${Math.round(state.zoom * 100)} %`);
+    }
+  }
+
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
     const karte = karteVonKlick(event);
@@ -1745,6 +1815,10 @@
     elements.content.addEventListener('pointermove', panBewegen);
     elements.content.addEventListener('pointerup', panAufheben);
     elements.content.addEventListener('pointercancel', panAufheben);
+    document.body.addEventListener('pointerdown', zeigerHinzufuegen, { passive: true });
+    window.addEventListener('pointermove', zeigerBewegen, { passive: false });
+    window.addEventListener('pointerup', zeigerEntfernen);
+    window.addEventListener('pointercancel', zeigerEntfernen);
     elements.filterBar.addEventListener('click', handleFilterAction);
     elements.filterToggle.addEventListener('click', toggleFilterCollapse);
 
@@ -1868,6 +1942,7 @@
     state.todayKey = dateKey(now);
     elements.dateLine.textContent = formatLongDate(now);
     alteAnsichtAufraeumen();
+    loadZoom();
     bindEvents();
     registerServiceWorker();
     loadData();
