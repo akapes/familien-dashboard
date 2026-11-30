@@ -151,10 +151,9 @@ def main() -> None:
     if not refresh:
         raise RuntimeError('Antwort der Browser-Anmeldung enthält kein Refresh-Token')
     token_in_env_datei('MNSPRO_REFRESH_TOKEN', refresh)
-    zugriff = daten.get('access_token', '')
-    if zugriff:
-        token_in_env_datei('MNSPRO_ACCESS_TOKEN', zugriff)
-    print('Browser-Anmeldung erfolgreich; neue MNSpro-Tokens gespeichert.')
+    # Der Access-Token aus der Browser-Anmeldung gilt für Microsoft Graph.
+    # Erst der Refresh-Flow mit der MNSpro-Scope liefert den passenden API-Token.
+    print('Browser-Anmeldung erfolgreich; neuer MNSpro-Refresh-Token gespeichert.')
 
 
 if __name__ == '__main__':
