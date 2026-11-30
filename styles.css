@@ -94,6 +94,22 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .install-btn:active, .refresh-btn:active { transform: scale(.97); }
 .refresh-btn:disabled { opacity: .6; cursor: default; }
 
+.sync-settings-btn {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sync-settings-btn:active { transform: scale(.97); }
+
 /* Filterleiste */
 .filter-panel {
   position: sticky;

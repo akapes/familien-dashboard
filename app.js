@@ -10,6 +10,12 @@
   const TIMETABLE_URL = 'data/timetables.json';
   const MNSPRO_URL = 'data/mnspro.json';
   const VERTRETUNGEN_URL = 'data/vertretungen.json';
+  // Öffentlicher Startknopf der Google-Apps-Script-Web-App (endet auf /exec).
+  // Der eigentliche GitHub-Token liegt ausschließlich in Apps Script.
+  const SYNC_TRIGGER_URL = '';
+  const SYNC_URL_KEY = 'familien-dashboard.sync-url';
+  const SYNC_START_KEY = 'familien-dashboard.sync-start';
+  const SYNC_SPERRE_MS = 3 * 60 * 1000;
   const FILTER_KEY = 'familien-dashboard.filter';
   const SOLO_KEY = 'familien-dashboard.solo';
   const VIEW_KEY = 'familien-dashboard.view';
@@ -63,7 +69,13 @@
     rememberPassword: document.getElementById('rememberPassword'),
     lockoutPanel: document.getElementById('lockoutPanel'),
     lockoutText: document.getElementById('lockoutText'),
-    lockoutBack: document.getElementById('lockoutBack')
+    lockoutBack: document.getElementById('lockoutBack'),
+    syncPanel: document.getElementById('syncPanel'),
+    syncUrlInput: document.getElementById('syncUrlInput'),
+    syncSave: document.getElementById('syncSave'),
+    syncCancel: document.getElementById('syncCancel'),
+    syncError: document.getElementById('syncError'),
+    syncSettingsBtn: document.getElementById('syncSettingsBtn')
   };
 
   const state = {
@@ -98,7 +110,8 @@
     pinch: null,
     zoom: 1,
     letzteAktualisierung: '',
-    aktualisierungVeraltet: false
+    aktualisierungVeraltet: false,
+    syncAufloesen: null
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -1907,6 +1920,17 @@
     });
 
     if (elements.refreshBtn) elements.refreshBtn.addEventListener('click', aktualisieren);
+    if (elements.syncSettingsBtn) elements.syncSettingsBtn.addEventListener('click', () => syncAbfrage());
+    if (elements.syncSave) elements.syncSave.addEventListener('click', syncSpeichern);
+    if (elements.syncCancel) elements.syncCancel.addEventListener('click', () => syncPanelSchliessen(''));
+    if (elements.syncUrlInput) {
+      elements.syncUrlInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          syncSpeichern();
+        }
+      });
+    }
 
     elements.lockoutBack.addEventListener('click', () => {
       if (elements.lockoutBack.disabled) return;
@@ -1935,6 +1959,102 @@
     });
   }
 
+  /* ---------- Abgleich über den Google-Zeitgeber ---------- */
+
+  function syncZiel() {
+    const eigen = (localStorage.getItem(SYNC_URL_KEY) || '').trim();
+    return eigen || SYNC_TRIGGER_URL.trim();
+  }
+
+  function syncZielGueltig(url) {
+    return /^https:\/\/\S+$/i.test(url) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url);
+  }
+
+  /** Auf GitHub Pages gibt es keinen lokalen Import-Server. */
+  function statischeSeite() {
+    return /(^|\.)github\.io$/i.test(location.hostname) || location.protocol === 'file:';
+  }
+
+  function syncAbfrage() {
+    if (state.syncAufloesen) {
+      const vorher = state.syncAufloesen;
+      state.syncAufloesen = null;
+      vorher('');
+    }
+    elements.syncUrlInput.value = syncZiel();
+    elements.syncError.hidden = true;
+    elements.syncPanel.hidden = false;
+    elements.syncUrlInput.focus();
+    return new Promise((aufloesen) => {
+      state.syncAufloesen = aufloesen;
+    });
+  }
+
+  function syncPanelSchliessen(ergebnis) {
+    elements.syncPanel.hidden = true;
+    const aufloesen = state.syncAufloesen;
+    state.syncAufloesen = null;
+    if (aufloesen) aufloesen(ergebnis);
+  }
+
+  async function syncSpeichern() {
+    const url = elements.syncUrlInput.value.trim().replace(/\/+$/, '');
+    if (!syncZielGueltig(url)) {
+      elements.syncError.hidden = false;
+      elements.syncUrlInput.focus();
+      return;
+    }
+    localStorage.setItem(SYNC_URL_KEY, url);
+    syncPanelSchliessen(url);
+    toast('Abgleich-Adresse gespeichert.');
+  }
+
+  /** Startet den GitHub-Lauf über die Apps-Script-Web-App. */
+  async function syncStarten(url) {
+    try {
+      await fetch(url, {
+        method: 'POST',
+        mode: 'no-cors',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ aktion: 'aktualisieren' })
+      });
+      return true;
+    } catch (error) {
+      console.warn('Abgleich konnte nicht gestartet werden:', error);
+      return false;
+    }
+  }
+
+  /** Fingerabdruck der veröffentlichten Datendatei – ändert sich bei jedem Lauf. */
+  async function veroeffentlichterStand() {
+    try {
+      const antwort = await fetch(VERSCHLUESSELT_URL, { cache: 'no-store' });
+      if (!antwort.ok) return '';
+      const paket = await antwort.json();
+      return paket && paket.iv ? String(paket.iv) : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  /** Wartet bis zu drei Minuten auf einen neuen Datenstand. */
+  async function aufNeuenStandWarten(vorher, button, beschriftung) {
+    if (!vorher) return false;
+    const ende = Date.now() + 3 * 60 * 1000;
+    while (Date.now() < ende) {
+      await warte(15000);
+      if (button) {
+        const rest = Math.max(0, Math.ceil((ende - Date.now()) / 1000));
+        button.textContent = `Warte auf Daten … ${rest} s`;
+      }
+      const jetzt = await veroeffentlichterStand();
+      if (jetzt && jetzt !== vorher) return true;
+    }
+    if (button) button.textContent = beschriftung;
+    return false;
+  }
+
   async function aktualisieren() {
     const button = elements.refreshBtn;
     if (!button || button.disabled) return;
@@ -1942,21 +2062,56 @@
     const beschriftung = button.textContent;
     button.textContent = 'Aktualisiere …';
     try {
-      const antworten = await Promise.all([
-        fetch('./api/refresh-kalender?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null),
-        fetch('./api/refresh-pdf?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null)
-      ]);
-      if (!antworten.some((antwort) => antwort?.ok)) {
-        // Auf GitHub Pages gibt es keinen Server-Import. Die Schaltfläche holt
-        // aber die gerade veröffentlichte Datendatei – ohne einen Lauf zu starten.
-        const vorher = `${state.letzteAktualisierung || ''}|${state.quellenZeiten.mns || ''}|${state.vertretungsDatum || ''}`;
+      // Lokaler Server (Entwicklung): importiert direkt.
+      if (!statischeSeite()) {
+        const antworten = await Promise.all([
+          fetch('./api/refresh-kalender?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null),
+          fetch('./api/refresh-pdf?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null)
+        ]);
+        if (antworten.some((antwort) => antwort?.ok)) {
+          await loadData(true);
+          toast('Kalender und Vertretungen aktualisiert.');
+          return;
+        }
+      }
+
+      // GitHub Pages: denselben Lauf über den Google-Zeitgeber starten.
+      let ziel = syncZiel();
+      if (!ziel) {
+        button.textContent = beschriftung;
+        button.disabled = false;
+        ziel = await syncAbfrage();
+        if (!ziel) {
+          toast('Kein Abgleich gestartet – keine Adresse hinterlegt.');
+          return;
+        }
+        button.disabled = true;
+        button.textContent = 'Aktualisiere …';
+      }
+
+      const letzterStart = Number(localStorage.getItem(SYNC_START_KEY) || 0);
+      const rest = SYNC_SPERRE_MS - (Date.now() - letzterStart);
+      if (rest > 0) {
         await loadData(true);
-        const nachher = `${state.letzteAktualisierung || ''}|${state.quellenZeiten.mns || ''}|${state.vertretungsDatum || ''}`;
-        toast(nachher !== vorher ? 'Neueste Daten geladen.' : 'Keine neueren Daten – Automatik läuft alle 15 Minuten.');
+        const minuten = Math.max(1, Math.ceil(rest / 60000));
+        toast(`Abgleich läuft bereits – nächster Start in ${minuten} Min.`);
         return;
       }
-      await loadData(true);
-      toast('Kalender und Vertretungen aktualisiert.');
+
+      const vorher = await veroeffentlichterStand();
+      button.textContent = 'Starte Abgleich …';
+      if (!(await syncStarten(ziel))) {
+        toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
+        return;
+      }
+      localStorage.setItem(SYNC_START_KEY, String(Date.now()));
+      button.textContent = 'Warte auf Daten …';
+      if (await aufNeuenStandWarten(vorher, button, beschriftung)) {
+        await loadData(true);
+        toast('Neue Daten geladen.');
+      } else {
+        toast('Abgleich gestartet – neue Daten erscheinen in etwa 1–2 Minuten.');
+      }
     } catch (error) {
       toast('Aktualisierung nicht möglich.');
     } finally {
@@ -1966,6 +2121,7 @@
   }
 
   async function hintergrundAktualisierung() {
+    if (statischeSeite()) return;
     const aufgaben = [
       fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null)
     ];

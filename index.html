@@ -24,6 +24,7 @@
         </div>
         <div class="header-actions">
           <button id="refreshBtn" class="refresh-btn" type="button" title="Kalender und Vertretungen jetzt abrufen">↻ Aktualisieren</button>
+          <button id="syncSettingsBtn" class="sync-settings-btn" type="button" title="Abgleich-Adresse" aria-label="Abgleich-Adresse">⚙</button>
           <button id="installBtn" class="install-btn" type="button" hidden>Installieren</button>
         </div>
       </div>
@@ -74,6 +75,18 @@
         <div class="unlock-row">
           <button id="lockoutBack" type="button" disabled>Hauptseite öffnen</button>
         </div>
+      </section>
+      <section id="syncPanel" class="unlock-panel sync-panel" hidden aria-label="Abgleich einrichten">
+        <h2>Abgleich einrichten</h2>
+        <p>Die Adresse des Google-Zeitgebers eintragen. Sie endet auf <code>/exec</code>. Der GitHub-Schlüssel bleibt bei Google und wird hier nicht gespeichert.</p>
+        <label class="unlock-label" for="syncUrlInput">Zeitgeber-Adresse</label>
+        <div class="unlock-row">
+          <input id="syncUrlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+            placeholder="https://script.google.com/macros/s/…/exec">
+          <button id="syncSave" type="button">Speichern &amp; abgleichen</button>
+          <button id="syncCancel" class="unlock-cancel" type="button">Abbrechen</button>
+        </div>
+        <p id="syncError" class="unlock-error" hidden>Bitte eine gültige Adresse eingeben (https://…/exec).</p>
       </section>
       <p id="statusLine" class="status-line" role="status"></p>
       <section id="quellenSection" class="quellen-section" hidden aria-label="Status der Datenquellen"></section>
