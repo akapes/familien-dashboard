@@ -42,8 +42,6 @@ button { font: inherit; }
   max-width: none;
   margin: 0 auto;
   padding: calc(14px + var(--safe-top)) 14px calc(28px + var(--safe-bottom));
-  zoom: var(--ui-zoom, 1);
-  touch-action: pan-y;
 }
 
 /* Kopfbereich */
@@ -584,6 +582,9 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
   gap: 8px;
   align-items: start;
+  /* Nur die Tabelle zoomt – der Rest der Seite bleibt unverändert. */
+  width: calc(100% / var(--ui-zoom, 1));
+  zoom: var(--ui-zoom, 1);
   min-width: calc(52px + var(--spalten) * 146px);
 }
 @media (orientation: landscape) and (min-width: 640px) {
@@ -676,9 +677,21 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   border: 1px solid rgba(44, 58, 85, .85);
   border-radius: 9px;
   background: var(--surface-2);
-  overflow: hidden;
+  /* Eigene Scrollbar: erst den Kasten lesen, dann die Seite (auch mit der Maus). */
+  overflow-x: hidden;
+  overflow-y: scroll;
+  overscroll-behavior-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(124, 156, 255, .6) rgba(11, 17, 32, .45);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.spalten-zeit .week-item::-webkit-scrollbar { width: 10px; }
+.spalten-zeit .week-item::-webkit-scrollbar-track { background: rgba(11, 17, 32, .45); border-radius: 0 8px 8px 0; }
+.spalten-zeit .week-item::-webkit-scrollbar-thumb {
+  background: rgba(124, 156, 255, .6);
+  border-radius: 5px;
+  border: 2px solid var(--surface-2);
 }
 .spalten-zeit .week-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .spalten-zeit .week-item::before { top: 0; bottom: 0; }

@@ -1712,10 +1712,19 @@
     try { pan.wrap.setPointerCapture(pan.pointerId); } catch (_) { /* nicht unterstützt */ }
   }
 
+  // Klicken/Ziehen auf der Scrollbar gehört nicht zur Karte.
+  function istScrollbarBereich(karte, event) {
+    if (!karte || event?.clientX == null) return false;
+    const rect = karte.getBoundingClientRect();
+    return event.clientX >= rect.right - 14 * state.zoom;
+  }
+
   function panStarten(event) {
     if (state.pinch || state.zeiger.size > 1) return;
     const wrap = event.target.closest?.('.zeitachse-wrap');
     if (!wrap || wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    const karte = event.target.closest?.('.spalten-zeit .zeit-item');
+    if (istScrollbarBereich(karte, event)) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const pan = {
       wrap,
@@ -1766,20 +1775,28 @@
 
   function zeigerHinzufuegen(event) {
     if (event.pointerType === 'mouse') return;
-    state.zeiger.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    // Nur innerhalb der Termintabelle pinchen – außen bleibt die Seiten-Geste aktiv.
+    const wrap = event.target.closest?.('.zeitachse-wrap');
+    if (!wrap) return;
+    state.zeiger.set(event.pointerId, { x: event.clientX, y: event.clientY, wrap });
     if (state.zeiger.size === 2) {
+      const [a, b] = Array.from(state.zeiger.values());
+      if (a.wrap !== b.wrap) { state.pinch = null; return; }
       panBeenden();
       state.panIgnorierenBis = Date.now() + 500;
-      state.pinch = { abstand: pinchAbstand(), zoom: state.zoom };
+      state.pinch = { abstand: pinchAbstand(), zoom: state.zoom, wrap };
     } else if (state.zeiger.size > 2) {
       state.pinch = null;
     }
   }
 
   function zeigerBewegen(event) {
-    if (!state.zeiger.has(event.pointerId)) return;
-    state.zeiger.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const zeiger = state.zeiger.get(event.pointerId);
+    if (!zeiger) return;
+    zeiger.x = event.clientX;
+    zeiger.y = event.clientY;
     if (state.zeiger.size !== 2 || !state.pinch) return;
+    if (zeiger.wrap !== state.pinch.wrap) return;
     if (event.cancelable) event.preventDefault();
     zoomSetzen(state.pinch.zoom * (pinchAbstand() / state.pinch.abstand), false);
   }
@@ -1797,6 +1814,7 @@
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
     const karte = karteVonKlick(event);
+    if (karte && istScrollbarBereich(karte, event)) return;
     karteAntippen(karte);
   }
 
