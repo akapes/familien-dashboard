@@ -1931,6 +1931,11 @@
         }
       });
     }
+    window.addEventListener('hashchange', () => {
+      if (location.hash !== '#abgleich') return;
+      history.replaceState(null, '', location.pathname + location.search);
+      syncAbfrage();
+    });
 
     elements.lockoutBack.addEventListener('click', () => {
       if (elements.lockoutBack.disabled) return;
@@ -1975,7 +1980,7 @@
     return /(^|\.)github\.io$/i.test(location.hostname) || location.protocol === 'file:';
   }
 
-  function syncAbfrage() {
+  function syncAbfrage(verknuepft = false) {
     if (state.syncAufloesen) {
       const vorher = state.syncAufloesen;
       state.syncAufloesen = null;
@@ -1985,13 +1990,20 @@
     elements.syncError.hidden = true;
     elements.syncPanel.hidden = false;
     elements.syncUrlInput.focus();
+    if (!verknuepft) return Promise.resolve('');
     return new Promise((aufloesen) => {
       state.syncAufloesen = aufloesen;
     });
   }
 
+  /** Das Zahnrad erscheint nur, solange keine Adresse hinterlegt ist. */
+  function syncEinstellungenAnpassen() {
+    elements.syncSettingsBtn.hidden = !!syncZiel();
+  }
+
   function syncPanelSchliessen(ergebnis) {
     elements.syncPanel.hidden = true;
+    syncEinstellungenAnpassen();
     const aufloesen = state.syncAufloesen;
     state.syncAufloesen = null;
     if (aufloesen) aufloesen(ergebnis);
@@ -2005,8 +2017,10 @@
       return;
     }
     localStorage.setItem(SYNC_URL_KEY, url);
+    const wartet = !!state.syncAufloesen;
     syncPanelSchliessen(url);
     toast('Abgleich-Adresse gespeichert.');
+    if (!wartet) await aktualisieren();
   }
 
   /** Startet den GitHub-Lauf über die Apps-Script-Web-App. */
@@ -2080,7 +2094,7 @@
       if (!ziel) {
         button.textContent = beschriftung;
         button.disabled = false;
-        ziel = await syncAbfrage();
+        ziel = await syncAbfrage(true);
         if (!ziel) {
           toast('Kein Abgleich gestartet – keine Adresse hinterlegt.');
           return;
@@ -2140,6 +2154,11 @@
     alteAnsichtAufraeumen();
     loadZoom();
     bindEvents();
+    syncEinstellungenAnpassen();
+    if (location.hash === '#abgleich') {
+      history.replaceState(null, '', location.pathname + location.search);
+      syncAbfrage();
+    }
     registerServiceWorker();
     loadData();
     hintergrundAktualisierung();

@@ -109,6 +109,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   cursor: pointer;
 }
 .sync-settings-btn:active { transform: scale(.97); }
+.sync-settings-btn[hidden] { display: none; }
 
 /* Filterleiste */
 .filter-panel {
