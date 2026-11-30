@@ -77,7 +77,7 @@ Die Werte stehen lokal in `.env.local` und in `konfiguration/GITHUB_SECRET_WERTE
 
 ## 5. MNSpro automatisch aktualisieren
 
-Der MNSpro-Refresh-Token hat eine feste Laufzeit von einer Stunde und wird **nicht** verlängert. Damit du ihn nicht stündlich neu kopieren musst, meldet sich der Workflow bei Bedarf selbst mit dem Schulkonto an. Dafür braucht er zwei weitere Secrets:
+Der MNSpro-Refresh-Token hat eine feste Laufzeit von einer Stunde und wird **nicht** verlängert. Damit du ihn nicht stündlich neu kopieren musst, meldet sich der Workflow bei Bedarf über das normale Anmeldeformular der MNSpro-Web-App im Browser an. Dafür braucht er zwei weitere Secrets:
 
 1. Im Repository auf **Settings → Secrets and variables → Actions → New repository secret** klicken.
 2. Name `MNSPRO_BENUTZER`, Wert: die E-Mail-Adresse des Schulkontos. Der Wert steht nur lokal und kommt nicht in diese Anleitung.
@@ -85,7 +85,7 @@ Der MNSpro-Refresh-Token hat eine feste Laufzeit von einer Stunde und wird **nic
 4. Name `MNSPRO_PASSWORT`, Wert: das zugehörige Passwort.
 5. Danach unter **Actions → Dashboard aktualisieren → Run workflow** einen Lauf starten.
 
-Das Passwort wird nur in GitHub Secrets gespeichert und nie in eine Datei des Repositories geschrieben. Falls für das Schulkonto eine zweistufige Bestätigung aktiv ist, meldet der Lauf das klar – dann bleibt nur der manuelle Token.
+Das Passwort wird nur in GitHub Secrets gespeichert und nie in eine Datei des Repositories geschrieben. Microsoft erlaubt die direkte Passwort-Anmeldung an der Schnittstelle nicht; der Workflow benutzt deshalb die gleiche Anmeldung wie die Web-App. Falls für das Schulkonto eine zweistufige Bestätigung aktiv ist, meldet der Lauf das klar – dann bleibt nur der manuelle Token.
 
 Falls die API doch einen neuen Refresh-Token liefert, kann der Workflow ihn zurückspeichern. Dafür braucht er ein Extra-Secret:
 

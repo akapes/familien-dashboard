@@ -149,45 +149,6 @@ def access_token_aus_refresh(refresh_token: str, tenant: str) -> tuple[str, str]
     return token, antwortdaten.get('refresh_token') or refresh_token
 
 
-def access_token_aus_passwort(benutzer: str, passwort: str, tenant: str) -> tuple[str, str]:
-    """Neuen Token über die Schulanmeldung holen, wenn der SPA-Token abgelaufen ist."""
-    url = f'https://login.microsoftonline.com/{tenant or "common"}/oauth2/v2.0/token'
-    daten = urllib.parse.urlencode({
-        'client_id': CLIENT_ID,
-        'grant_type': 'password',
-        'username': benutzer,
-        'password': passwort,
-        'scope': f'{CLIENT_ID}/.default openid profile offline_access',
-    }).encode('utf-8')
-    anfrage = urllib.request.Request(
-        url,
-        data=daten,
-        headers={'Content-Type': 'application/x-www-form-urlencoded'},
-    )
-    try:
-        with urllib.request.urlopen(anfrage, timeout=40) as antwort:
-            antwortdaten = json.loads(antwort.read().decode('utf-8'))
-    except urllib.error.HTTPError as fehler:
-        text = fehler.read().decode(errors='replace')
-        codes: list[str] = []
-        try:
-            antwort = json.loads(text)
-            text = antwort.get('error_description', text)
-            codes = [str(code) for code in (antwort.get('error_codes') or [])]
-        except ValueError:
-            pass
-        print(f'MNSpro Anmeldedetails: {text}', file=sys.stderr)
-        if set(codes) & {'50076', '50079', '50133', '50072', '50074'}:
-            raise ValueError('Schulkonto braucht zweistufige Bestätigung') from fehler
-        if set(codes) & {'50126', '50034'}:
-            raise ValueError('Schulkonto oder Passwort stimmt nicht') from fehler
-        raise ValueError('Anmeldung am Schulkonto fehlgeschlagen') from fehler
-    token = antwortdaten.get('access_token')
-    if not token:
-        raise ValueError('Antwort der Schulanmeldung enthält kein Access-Token.')
-    return token, antwortdaten.get('refresh_token') or ''
-
-
 def token_gueltig(token: str) -> bool:
     """Nur Tokens mit mindestens 60 Sekunden Restlaufzeit verwenden."""
     if not token:
@@ -601,8 +562,8 @@ def main_gesperrt() -> int:
             gueltig = token_gueltig(token)
             token_ablauf = token_ablauf_von(token)
 
-            # Der SPA-Refresh-Token hält nur eine Stunde. Wenn er abgelehnt wird,
-            # holt die Schulanmeldung mit Benutzername/Passwort einen neuen Token.
+            # Der SPA-Refresh-Token hält nur eine Stunde. Lehnt Microsoft ihn ab,
+            # holt der Workflow einen neuen Token über die Browser-Anmeldung.
             fehler_refresh = ''
             if refresh and not gueltig:
                 try:
@@ -614,26 +575,10 @@ def main_gesperrt() -> int:
                 except ValueError as fehler:
                     fehler_refresh = str(fehler)
 
-            konto = umgebung.get('MNSPRO_BENUTZER', '').strip()
-            passwort = umgebung.get('MNSPRO_PASSWORT', '').strip()
-            if not gueltig and konto and passwort:
-                try:
-                    token, neuer_refresh = access_token_aus_passwort(konto, passwort, tenant)
-                    if neuer_refresh:
-                        refresh_token_speichern(neuer_refresh)
-                    token_ablauf = token_ablauf_von(token)
-                    gueltig = True
-                except ValueError as fehler:
-                    if fehler_refresh:
-                        raise ValueError(f'{fehler_refresh}; Schulanmeldung: {fehler}') from fehler
-                    raise
-
             if not gueltig:
                 if fehler_refresh:
-                    raise ValueError(
-                        f'{fehler_refresh} – bitte MNSPRO_BENUTZER und MNSPRO_PASSWORT als Secrets setzen.'
-                    )
-                raise ValueError('Kein gültiger MNSpro-Token und keine Schulanmeldung konfiguriert.')
+                    raise ValueError(f'{fehler_refresh} – Browser-Anmeldung erforderlich')
+                raise ValueError('Kein gültiger MNSpro-Token vorhanden.')
             payload = token_payload(token)
             org = umgebung.get('MNSPRO_ORGANIZATION_ID', '').strip()
             benutzer = umgebung.get('MNSPRO_USER_ID', '').strip() or str(payload.get('oid') or '')
