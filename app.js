@@ -1213,8 +1213,7 @@
 
   function personChip(person) {
     const name = escapeHtml(person);
-    const kuerzel = escapeHtml(Array.from(String(person).trim()).slice(0, 2).join('').toLocaleUpperCase('de'));
-    return `<span class="person-chip" style="--person-color:${personFarbe(person)}" title="${name}" aria-label="${name}" data-label="${name}" tabindex="0"><span class="marker-kuerzel" aria-hidden="true">${kuerzel}</span><span class="marker-label">${name}</span></span>`;
+    return `<span class="person-chip" style="--person-color:${personFarbe(person)}" title="${name}" aria-label="${name}" data-label="${name}" tabindex="0"><span class="marker-label">${name}</span></span>`;
   }
 
   function personChips(item) {
@@ -1261,10 +1260,12 @@
   function aenderungHtml(aenderung, label = '') {
     const alt = aenderung.alt ? `<del class="change-alt">${escapeHtml(aenderung.alt)}</del>` : '';
     const entfaellt = Boolean(aenderung.entfaellt);
+    // Ohne alten Wert gibt es keinen Pfeil – sonst stünde „→ 205“ hinter einer Leerstelle.
+    const pfeil = alt ? '<span class="change-arrow" aria-hidden="true">→</span>' : '';
     const neu = aenderung.neu
-      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(aenderung.neu)}</span>`
+      ? `${pfeil}<span class="change-neu">${escapeHtml(aenderung.neu)}</span>`
       : entfaellt
-        ? '<span class="change-arrow" aria-hidden="true">→</span><span class="change-weg">entfällt</span>'
+        ? `${pfeil}<span class="change-weg">entfällt</span>`
         : '';
     const text = `${label ? `${escapeHtml(label)} ` : ''}${alt}${neu}`;
     return text.trim();

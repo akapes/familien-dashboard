@@ -428,6 +428,14 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   font-size: 10px;
   font-weight: 750;
 }
+.person-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
 /* Status-Badges liegen oben rechts im Termin und sind kaum höher als eine Textzeile. */
 .status-badges {
   position: absolute;
@@ -481,7 +489,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 
 /* Änderungen im Titel und in der Raumzeile: alter Wert durchgestrichen, Pfeil, neuer Wert */
 .change-alt { color: #ff9ba4; text-decoration-color: rgba(255, 179, 186, .85); }
-.change-arrow { padding: 0 3px; color: var(--warning); font-weight: 800; }
+.change-arrow { padding: 0 3px; color: inherit; font-weight: 800; }
 .change-neu { color: #8ef0c9; font-weight: 800; }
 .change-weg { color: #ff9ba4; font-weight: 800; }
 .raum-details { margin-top: 3px; }
@@ -588,7 +596,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .week-item .zeit-ende { font-size: 11px; }
 .week-title { font-size: 12.5px; font-weight: 650; }
 .week-item .event-meta { margin: 3px 0 0; }
-.week-item.is-substitution .week-title { color: #ff9ba4; }
+/* Nur geänderte Werte werden eingefärbt – Stundenzahl und Pfeil bleiben neutral. */
 .week-item.is-cancelled .week-title:not(.week-title-diff) { text-decoration: line-through; }
 .week-details { margin: 3px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .week-item.is-inactive { opacity: .45; filter: grayscale(1); }
@@ -888,8 +896,8 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   text-align: center;
 }
 
-/* Personen-Ansicht: Quellen und Personen unten rechts als kompakte Kürzel.
-   Beim Hover oder Fokus klappt nur das Element unter dem Mauszeiger auf. */
+/* Personen-Ansicht: Quellen mit Symbol, Personen mit farbiger Kugel unten rechts.
+   Beim Hover oder Fokus klappt nur das berührte Element auf; das Symbol bleibt sichtbar. */
 .person-day .normal-ansicht .week-item > div { padding-right: 52px; padding-bottom: 18px; }
 .person-day .spalten-zeit .week-item > div { padding-right: 20px; padding-bottom: 18px; }
 .person-day .week-item .event-meta {
@@ -910,7 +918,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item .source-badge,
 .person-day .week-item .person-chip {
   flex: 0 0 auto;
-  max-width: 20px;
+  max-width: 17px;
   height: 15px;
   line-height: 15px;
   padding: 0 3px;
@@ -921,6 +929,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   white-space: nowrap;
   transition: max-width .16s ease;
 }
+.person-day .week-item .person-chip { gap: 0; padding: 0 5px; }
 .person-day .week-item .source-badge .marker-label,
 .person-day .week-item .person-chip .marker-label { display: none; }
 .person-day .week-item .source-badge:hover,
@@ -937,10 +946,6 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item .person-chip:hover .marker-label,
 .person-day .week-item .source-badge:focus-visible .marker-label,
 .person-day .week-item .person-chip:focus-visible .marker-label { display: inline; }
-.person-day .week-item .source-badge:hover .marker-icon,
-.person-day .week-item .person-chip:hover .marker-kuerzel,
-.person-day .week-item .source-badge:focus-visible .marker-icon,
-.person-day .week-item .person-chip:focus-visible .marker-kuerzel { display: none; }
 .person-day .week-item .event-meta:focus-within { z-index: 4; }
 .person-day .normal-ansicht .week-item.is-expanded > div,
 .person-day .spalten-zeit .week-item.is-expanded > div { padding-right: 0; padding-bottom: 0; }
@@ -955,8 +960,6 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item.is-expanded .person-chip { max-width: 200px; }
 .person-day .week-item.is-expanded .source-badge .marker-label,
 .person-day .week-item.is-expanded .person-chip .marker-label { display: inline; }
-.person-day .week-item.is-expanded .source-badge .marker-icon,
-.person-day .week-item.is-expanded .person-chip .marker-kuerzel { display: none; }
 
 /* Größere Displays */
 @media (min-width: 620px) {
