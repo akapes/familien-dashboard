@@ -12,7 +12,7 @@
   const VERTRETUNGEN_URL = 'data/vertretungen.json';
   // Öffentlicher Startknopf der Google-Apps-Script-Web-App (endet auf /exec).
   // Der eigentliche GitHub-Token liegt ausschließlich in Apps Script.
-  const SYNC_TRIGGER_URL = '';
+  const SYNC_TRIGGER_URL = 'https://script.google.com/macros/s/AKfycbzhFPmjBYf6uni-HxIapqR2bs6xjbSKOZjVG6Rr8cdVBsGxJjkORKkElkjRruVt0vZF/exec';
   const SYNC_URL_KEY = 'familien-dashboard.sync-url';
   const SYNC_START_KEY = 'familien-dashboard.sync-start';
   const SYNC_SPERRE_MS = 3 * 60 * 1000;
