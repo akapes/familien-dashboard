@@ -297,15 +297,24 @@
     return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}</p>`;
   }
 
-  function pdfTagesWarnung() {
-    if (state.view === 'week') return '';
-    const datum = addDays(new Date(), state.view === 'tomorrow' ? 1 : 0);
-    const key = dateKey(datum);
-    if (datum.getDay() === 0 || datum.getDay() === 6) return '';
-    if (state.pdfInfos[key] && typeof state.pdfInfos[key] === 'object') return '';
+  /** Kurzform für die schmalen Tagespalten der Wochenansicht. */
+  function pdfKompaktHtml(key, datum) {
+    const info = state.pdfInfos[key];
+    if (info && typeof info === 'object') {
+      const zeit = info.heruntergeladen ? ` · geladen ${uhrzeitAusIso(info.heruntergeladen)}` : '';
+      const titel = `Vertretungs-PDF vorhanden${zeit}`;
+      const link = info.url
+        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">Online ↗</a>`
+        : '';
+      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">📄 ${link}</div>`;
+    }
+    if (datum.getDay() === 0 || datum.getDay() === 6) {
+      return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">·</div>';
+    }
     const versuch = state.pdfVersuche[key];
     const zusatz = versuch ? ` · zuletzt geprüft ${uhrzeitAusIso(versuch)}` : '';
-    return `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}`;
+    const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}`;
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">⚠️ fehlt</div>`;
   }
 
   function importZeit(meta) {
@@ -1301,9 +1310,13 @@
     </article>`;
   }
 
-  function timeline(items) {
-    if (!items.length) return '';
-    return `<div class="timeline">${items.map((item) => `
+  function timeline(items, pdfHtml = '') {
+    if (!items.length) return pdfHtml ? `<div class="timeline">${pdfHtml}</div>` : '';
+    // Die Tagesmeldung steht unmittelbar vor dem ersten Ganztags-Termin.
+    const ersteGanztagPosition = items.findIndex(istGanztag);
+    const einfgPosition = ersteGanztagPosition >= 0 ? ersteGanztagPosition : 0;
+    return `<div class="timeline">${items.map((item, index) => `
+      ${index === einfgPosition ? pdfHtml : ''}
       <div class="timeline-item">
         <div class="time-col">${zeitSpanneHtml(item)}</div>
         ${eventCard(item)}
@@ -1377,9 +1390,10 @@
 
     renderNotices(pdfItems);
     elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
-    elements.content.innerHTML = pdfStatusHtml(dateKey(day), day, true) + (timelineItems.length
-      ? timeline(timelineItems)
-      : emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
+    const pdfZeile = pdfStatusHtml(dateKey(day), day);
+    elements.content.innerHTML = timelineItems.length
+      ? timeline(timelineItems, pdfZeile)
+      : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.');
   }
 
   function minutenAusZeit(zeit) {
@@ -1435,9 +1449,9 @@
     </div>`;
   }
 
-  function zeitachseHtml(spalten) {
+  function zeitachseHtml(spalten, pdfZeile = '') {
     const alleItems = spalten.reduce((sammlung, spalte) => sammlung.concat(spalte.items), []);
-    if (!alleItems.length) return '';
+    if (!alleItems.length && !pdfZeile) return '';
 
     const zeitItems = alleItems.filter((item) => !istGanztag(item));
     const ganztagsItems = alleItems.filter(istGanztag);
@@ -1481,6 +1495,7 @@
     return `<div class="zeitachse-wrap"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
       <div class="skala-kopf" aria-hidden="true"></div>
       ${vorbereitet.map((spalte) => `<div class="spalten-kopf" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('')}
+      ${pdfZeile}
       ${ganztagZeile}
       ${achse}
     </div></div>`;
@@ -1554,8 +1569,10 @@
       ganztag: (item) => ganztagKarte(item, personenGradient(item))
     }));
 
-    elements.content.innerHTML = pdfStatusHtml(dateKey(today), today)
-      + `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten)}`;
+    const pdfZeile = `<div class="pdf-kopf">PDF</div>${tage.map((tag, index) => `
+      <div class="pdf-zelle" style="--spalte:${index}">${pdfKompaktHtml(tag.key, tag.date)}</div>`).join('')}`;
+
+    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten, pdfZeile)}`;
   }
 
   function personenTage() {
@@ -1604,9 +1621,10 @@
         ${tag.hinweis ? `<span class="week-day-count">${tag.hinweis}</span>` : ''}</div>
       <span class="week-day-count">${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
+    const pdfZeile = pdfStatusHtml(tag.key, tag.date);
 
     if (!tag.items.length) {
-      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}<p class="week-empty">Keine Termine</p></section>`;
+      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${pdfZeile}<p class="week-empty">Keine Termine</p></section>`;
     }
 
     const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
@@ -1652,14 +1670,13 @@
       ganztag: (item) => ganztagKarte(item, personenGradient({ personen: [person] }))
     }));
 
-    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}
+    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${pdfZeile}
       <div class="normal-ansicht"><div class="people-list">${normaleSpalten}</div></div>
       ${zeitachseHtml(zeitSpalten)}
     </section>`;
   }
 
   function renderPeople() {
-    const today = new Date();
     const tage = personenTage();
     const alleItems = tage.reduce((sammlung, tag) => sammlung.concat(tag.items), []);
     const pdfItems = alleItems.filter(istPdfNotiz);
@@ -1669,14 +1686,12 @@
       ? 'diese Woche · nach Personen und Tagen'
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
     elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
-    const pdfTag = state.view === 'week' ? today : tage[0].date;
-    elements.content.innerHTML = pdfStatusHtml(dateKey(pdfTag), pdfTag, state.view !== 'week')
-      + tage.map((tag) => renderPersonenTag(tag)).join('');
+    elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
   }
 
   function render() {
     renderQuellenStatus();
-    renderWarnings([pdfTagesWarnung()]);
+    renderWarnings();
     if (state.animieren) {
       state.animieren = false;
       elements.content.classList.add('spalten-eintreten');
