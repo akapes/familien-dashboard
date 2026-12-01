@@ -281,15 +281,13 @@
   function pdfStatusHtml(key, datum, nurVorhanden = false) {
     const info = state.pdfInfos[key];
     if (info && typeof info === 'object') {
-      const datei = info.datei || (info.pdf ? `downloads/${key}_${info.pdf}` : '');
-      const ansehen = datei
-        ? `<a class="pdf-status-link" href="${escapeHtml(datei)}" target="_blank" rel="noopener">PDF ansehen ↗</a>`
-        : '';
+      // Die heruntergeladene Datei liegt nur lokal; veröffentlicht wird nur der
+      // Online-PDF-Link der Schule, damit der Link auch auf GitHub Pages funktioniert.
       const online = info.url
-        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">Online ↗</a>`
+        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">PDF online ↗</a>`
         : '';
       const zeit = info.heruntergeladen ? ` · geladen ${escapeHtml(uhrzeitAusIso(info.heruntergeladen))}` : '';
-      return `<p class="pdf-status ist-vorhanden" role="status">📄 Vertretungs-PDF vorhanden${zeit} · ${ansehen}${online ? ` · ${online}` : ''}</p>`;
+      return `<p class="pdf-status ist-vorhanden" role="status">📄 Vertretungs-PDF vorhanden${zeit}${online ? ` · ${online}` : ''}</p>`;
     }
     // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
     if (datum.getDay() === 0 || datum.getDay() === 6) return '';
