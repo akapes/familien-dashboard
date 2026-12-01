@@ -42,6 +42,12 @@
   const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
   const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
   const WOCHENTAGE = { Mo: 1, Di: 2, Mi: 3, Do: 4, Fr: 5 };
+  // Startzeiten der Schulstunden. Manche Systeme beginnen die 3./4. Stunde fünf Minuten später.
+  const STUNDEN_STARTZEITEN = {
+    '08:00': 1, '08:50': 2, '09:55': 3, '10:05': 3, '10:45': 4, '10:55': 4,
+    '11:55': 5, '12:45': 6, '13:35': 7, '14:25': 8, '15:15': 9, '16:10': 10
+  };
+  const SCHULSTUNDEN_QUELLEN = ['timetable', 'mnspro', 'substitution'];
 
   const elements = {
     filterPanel: document.getElementById('filterPanel'),
@@ -304,17 +310,17 @@
       const zeit = info.heruntergeladen ? ` · geladen ${uhrzeitAusIso(info.heruntergeladen)}` : '';
       const titel = `Vertretungs-PDF vorhanden${zeit}`;
       const link = info.url
-        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">Online ↗</a>`
-        : '';
-      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">📄 ${link}</div>`;
+        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">📄 Online ↗</a>`
+        : '📄';
+      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${link}</div>`;
     }
     if (datum.getDay() === 0 || datum.getDay() === 6) {
-      return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">·</div>';
+      return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">PDF ·</div>';
     }
     const versuch = state.pdfVersuche[key];
     const zusatz = versuch ? ` · zuletzt geprüft ${uhrzeitAusIso(versuch)}` : '';
     const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}`;
-    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">⚠️ fehlt</div>`;
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ fehlt</div>`;
   }
 
   function importZeit(meta) {
@@ -1207,7 +1213,8 @@
 
   function personChip(person) {
     const name = escapeHtml(person);
-    return `<span class="person-chip" style="--person-color:${personFarbe(person)}" title="${name}" data-label="${name}"><span class="marker-label">${name}</span></span>`;
+    const kuerzel = escapeHtml(Array.from(String(person).trim()).slice(0, 2).join('').toLocaleUpperCase('de'));
+    return `<span class="person-chip" style="--person-color:${personFarbe(person)}" title="${name}" aria-label="${name}" data-label="${name}" tabindex="0"><span class="marker-kuerzel" aria-hidden="true">${kuerzel}</span><span class="marker-label">${name}</span></span>`;
   }
 
   function personChips(item) {
@@ -1232,7 +1239,7 @@
     return quellen.map((source) => {
       const meta = SOURCES[source] || SOURCES.calendar;
       const label = escapeHtml(meta.label);
-      return `<span class="source-badge" style="--source-color:${meta.color}" title="${label}" data-label="${label}"><span aria-hidden="true">${meta.icon}</span><span class="marker-label">${label}</span></span>`;
+      return `<span class="source-badge" style="--source-color:${meta.color}" title="${label}" aria-label="${label}" data-label="${label}" tabindex="0"><span class="marker-icon" aria-hidden="true">${meta.icon}</span><span class="marker-label">${label}</span></span>`;
     }).join('');
   }
 
@@ -1245,14 +1252,52 @@
     return (item.changes || []).find((aenderung) => aenderung.feld === feld) || null;
   }
 
+  function stundenPrefix(item) {
+    if (!SCHULSTUNDEN_QUELLEN.includes(item.source)) return '';
+    const nummer = STUNDEN_STARTZEITEN[item.startTime];
+    return nummer ? `${nummer}. ` : '';
+  }
+
+  function aenderungHtml(aenderung, label = '') {
+    const alt = aenderung.alt ? `<del class="change-alt">${escapeHtml(aenderung.alt)}</del>` : '';
+    const entfaellt = Boolean(aenderung.entfaellt);
+    const neu = aenderung.neu
+      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(aenderung.neu)}</span>`
+      : entfaellt
+        ? '<span class="change-arrow" aria-hidden="true">→</span><span class="change-weg">entfällt</span>'
+        : '';
+    const text = `${label ? `${escapeHtml(label)} ` : ''}${alt}${neu}`;
+    return text.trim();
+  }
+
+  function lehrkraftHtml(teil) {
+    const treffer = /^Lehrkraft:?\s+(.+?)\s+→\s+(.+)$/u.exec(teil);
+    if (!treffer) return '';
+    const alt = treffer[1].trim();
+    const neu = treffer[2].trim();
+    const entfaellt = /^entfällt$/iu.test(neu);
+    return aenderungHtml(
+      { alt, neu: entfaellt ? '' : neu, entfaellt },
+      'Lehrkraft'
+    );
+  }
+
   function fachTitelHtml(item) {
+    const prefix = stundenPrefix(item);
     const fach = aenderungZuFeld(item, 'Fach');
-    if (!fach) return escapeHtml(item.title);
-    const alt = fach.alt ? `<del class="change-alt">${escapeHtml(fach.alt)}</del>` : '';
-    const neu = fach.neu
-      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(fach.neu)}</span>`
+    if (!fach) return `${prefix}${escapeHtml(item.title)}`;
+    return `${prefix}${aenderungHtml(fach)}`;
+  }
+
+  function statusBadges(item) {
+    const cancelled = isCancelled(item);
+    const change = item.isSubstitution || cancelled
+      ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>`
       : '';
-    return alt + neu;
+    const frei = item.isInactive
+      ? '<span class="inactive-badge" title="Nicht beansprucht">frei</span>'
+      : '';
+    return `${change}${frei}`;
   }
 
   // „Mitnehmen“ ist wichtig und steht deshalb direkt unter der Überschrift – fett und vor allen anderen Texten.
@@ -1261,7 +1306,10 @@
       .map((teil) => teil.trim())
       .filter(Boolean);
     const mitnehmen = teile.filter((teil) => /mitnehmen/i.test(teil));
-    const andere = teile.filter((teil) => !/mitnehmen/i.test(teil));
+    const lehrkraftAenderung = aenderungZuFeld(item, 'Lehrkraft');
+    const andere = teile.filter((teil) =>
+      !/mitnehmen/i.test(teil) && !(lehrkraftAenderung && /^Lehrkraft\b/iu.test(teil))
+    );
     // Die erste Raum-/Ortzeile bleibt in der Zeitachse immer sichtbar.
     let raumMarkiert = Boolean(aenderungZuFeld(item, 'Raum'));
     const zeile = (teil, zusatz = '') => {
@@ -1269,9 +1317,11 @@
         /^(Raum|Ort|Aula|Halle|Saal|Turnhalle)\b/iu.test(teil) || IST_STRASSE.test(teil)
       );
       if (istRaum) raumMarkiert = true;
-      return `<p class="${klasse}${zusatz}${istRaum ? ' raum-details' : ''}">${textMitAdressLinks(teil)}</p>`;
+      const inhalt = lehrkraftHtml(teil) || textMitAdressLinks(teil);
+      return `<p class="${klasse}${zusatz}${istRaum ? ' raum-details' : ''}">${inhalt}</p>`;
     };
     return [
+      ...(lehrkraftAenderung ? [`<p class="${klasse}">${aenderungHtml(lehrkraftAenderung, 'Lehrkraft')}</p>`] : []),
       ...mitnehmen.map((teil) => zeile(teil, ' mitnehmen')),
       ...andere.map((teil) => zeile(teil))
     ].join('');
@@ -1280,29 +1330,24 @@
   function raumZeile(item, klasse = 'event-details') {
     const raum = aenderungZuFeld(item, 'Raum');
     if (!raum) return '';
-    const alt = raum.alt ? `<del class="change-alt">${escapeHtml(raum.alt)}</del>` : '';
-    const neu = raum.neu
-      ? `<span class="change-arrow" aria-hidden="true">→</span><span class="change-neu">${escapeHtml(raum.neu)}</span>`
-      : '';
-    return `<p class="${klasse} raum-details">Raum ${alt}${neu}</p>`;
+    return `<p class="${klasse} raum-details">Raum ${aenderungHtml(raum)}</p>`;
   }
 
   function eventCard(item) {
     const meta = SOURCES[item.source] || SOURCES.calendar;
     const cancelled = isCancelled(item);
+    const badges = statusBadges(item);
     const classes = [
       'event-card',
       item.isSubstitution ? 'is-substitution' : '',
       cancelled ? 'is-cancelled' : '',
-      item.isInactive ? 'is-inactive' : ''
+      item.isInactive ? 'is-inactive' : '',
+      badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
-    const changeBadge = item.isSubstitution || cancelled
-      ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>`
-      : '';
-    const inactiveBadge = item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : '';
 
     return `<article class="${classes}" style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
-      <div class="event-meta">${sourceBadges(item)}${personChips(item)}${changeBadge}${inactiveBadge}</div>
+      ${badges ? `<div class="status-badges">${badges}</div>` : ''}
+      <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
       ${detailsHtml(item)}
       ${raumZeile(item)}
@@ -1418,9 +1463,10 @@
 
   function ganztagKarte(item, gradient) {
     const cancelled = isCancelled(item);
-    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}" style="--person-gradient:${gradient}">
+    const badges = statusBadges(item);
+    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${gradient}">
+      ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${fachTitelHtml(item)}${sourceBadges(item)}${personChips(item)}
-      ${cancelled ? '<span class="change-badge is-cancelled">ENTFÄLLT</span>' : ''}
     </div>`;
   }
 
@@ -1435,6 +1481,7 @@
 
   function zeitKarte(item, zusatz, position, startMinute, gradient) {
     const cancelled = isCancelled(item);
+    const badges = statusBadges(item);
     const start = minutenAusZeit(item.startTime);
     const top = Math.max(0, (start - startMinute) * PX_PRO_MINUTE);
     const ende = endMinute(item);
@@ -1443,7 +1490,8 @@
       : ende;
     const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
     const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
-    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" role="button" tabindex="0" aria-expanded="false" style="${stil}">
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" role="button" tabindex="0" aria-expanded="false" style="${stil}">
+      ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${zeitSpanneHtml(item)}
       <div>${zusatz}</div>
     </div>`;
@@ -1532,13 +1580,12 @@
       </div>
       ${tag.items.length ? tag.items.map((item) => {
         const cancelled = isCancelled(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" style="--person-gradient:${personenGradient(item)}">
+        const badges = statusBadges(item);
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${personenGradient(item)}">
+          ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
-            <div class="event-meta">${sourceBadges(item)}${personChips(item)}
-              ${item.isSubstitution || cancelled ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
-              ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
-            </div>
+            <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
             ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
@@ -1555,10 +1602,7 @@
       karte: (item, position, start) => zeitKarte(
         item,
         `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
-         <div class="event-meta">${sourceBadges(item)}${personChips(item)}
-           ${item.isSubstitution || isCancelled(item) ? `<span class="change-badge${isCancelled(item) ? ' is-cancelled' : ''}">${isCancelled(item) ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
-           ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
-         </div>
+         <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
          ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,
@@ -1634,14 +1678,13 @@
       </div>
       ${items.length ? items.map((item) => {
         const cancelled = isCancelled(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}" style="--person-gradient:${personenGradient({ personen: [person] })}">
+        const badges = statusBadges(item);
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${personenGradient({ personen: [person] })}">
+          ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div>
             <div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
-            <div class="event-meta">${sourceBadges(item)}${personChips(item)}
-              ${item.isSubstitution || cancelled ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
-              ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
-            </div>
+            <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
             ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
@@ -1656,10 +1699,7 @@
       karte: (item, position, start) => zeitKarte(
         item,
         `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
-         <div class="event-meta">${sourceBadges(item)}${personChips(item)}
-           ${item.isSubstitution || isCancelled(item) ? `<span class="change-badge${isCancelled(item) ? ' is-cancelled' : ''}">${isCancelled(item) ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>` : ''}
-           ${item.isInactive ? '<span class="inactive-badge">Nicht beansprucht</span>' : ''}
-         </div>
+         <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
          ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,

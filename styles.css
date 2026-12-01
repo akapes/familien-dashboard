@@ -428,27 +428,48 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   font-size: 10px;
   font-weight: 750;
 }
-.person-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-
-.change-badge {
-  padding: 3px 8px;
+/* Status-Badges liegen oben rechts im Termin und sind kaum höher als eine Textzeile. */
+.status-badges {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+.status-badges > * {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  max-height: 16px;
+  padding: 0 6px;
   border-radius: 999px;
+  font-size: 9px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.change-badge {
+  border: 1px solid var(--danger);
   background: var(--danger);
   color: #22070b;
-  font-size: 10px;
   font-weight: 900;
   letter-spacing: .04em;
 }
-.change-badge.is-cancelled { background: #ffb3ba; }
+.change-badge.is-cancelled { background: #ffb3ba; border-color: #ffb3ba; }
 
 .inactive-badge {
-  padding: 3px 8px;
   border: 1px solid #64748b;
-  border-radius: 999px;
   color: #a9b5c8;
-  font-size: 10px;
   font-weight: 750;
 }
+
+.event-card.hat-status .event-title { padding-right: 84px; }
+.week-item.hat-status .week-title { padding-right: 78px; }
+.ganztag-item.hat-status { padding-right: 78px; }
 
 .event-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.3; }
 .event-details { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
@@ -462,6 +483,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .change-alt { color: #ff9ba4; text-decoration-color: rgba(255, 179, 186, .85); }
 .change-arrow { padding: 0 3px; color: var(--warning); font-weight: 800; }
 .change-neu { color: #8ef0c9; font-weight: 800; }
+.change-weg { color: #ff9ba4; font-weight: 800; }
 .raum-details { margin-top: 3px; }
 
 .event-card.is-substitution {
@@ -866,8 +888,8 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   text-align: center;
 }
 
-/* Personen-Ansicht: Quellen, Personen und Änderungen nur als kleine Symbole
-   unten rechts. Beim Hovern oder Fokussieren klappt das jeweilige Symbol auf. */
+/* Personen-Ansicht: Quellen und Personen unten rechts als kompakte Kürzel.
+   Beim Hover oder Fokus klappt nur das Element unter dem Mauszeiger auf. */
 .person-day .normal-ansicht .week-item > div { padding-right: 52px; padding-bottom: 18px; }
 .person-day .spalten-zeit .week-item > div { padding-right: 20px; padding-bottom: 18px; }
 .person-day .week-item .event-meta {
@@ -887,7 +909,8 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .normal-ansicht .week-item .event-meta { right: 6px; }
 .person-day .week-item .source-badge,
 .person-day .week-item .person-chip {
-  max-width: 17px;
+  flex: 0 0 auto;
+  max-width: 20px;
   height: 15px;
   line-height: 15px;
   padding: 0 3px;
@@ -898,24 +921,27 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   white-space: nowrap;
   transition: max-width .16s ease;
 }
-.person-day .week-item .person-chip::before { width: 5px; height: 5px; }
-.person-day .week-item .change-badge,
-.person-day .week-item .inactive-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 15px;
-  padding: 0 6px;
-  font-size: 9px;
-  line-height: 15px;
-  letter-spacing: .02em;
-  white-space: nowrap;
+.person-day .week-item .source-badge .marker-label,
+.person-day .week-item .person-chip .marker-label { display: none; }
+.person-day .week-item .source-badge:hover,
+.person-day .week-item .person-chip:hover,
+.person-day .week-item .source-badge:focus-visible,
+.person-day .week-item .person-chip:focus-visible {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: 200px;
 }
-.person-day .week-item .event-meta:hover,
+.person-day .week-item .source-badge:hover .marker-label,
+.person-day .week-item .person-chip:hover .marker-label,
+.person-day .week-item .source-badge:focus-visible .marker-label,
+.person-day .week-item .person-chip:focus-visible .marker-label { display: inline; }
+.person-day .week-item .source-badge:hover .marker-icon,
+.person-day .week-item .person-chip:hover .marker-kuerzel,
+.person-day .week-item .source-badge:focus-visible .marker-icon,
+.person-day .week-item .person-chip:focus-visible .marker-kuerzel { display: none; }
 .person-day .week-item .event-meta:focus-within { z-index: 4; }
-.person-day .week-item .event-meta:hover .source-badge,
-.person-day .week-item .event-meta:hover .person-chip,
-.person-day .week-item .event-meta:focus-within .source-badge,
-.person-day .week-item .event-meta:focus-within .person-chip { max-width: 200px; }
 .person-day .normal-ansicht .week-item.is-expanded > div,
 .person-day .spalten-zeit .week-item.is-expanded > div { padding-right: 0; padding-bottom: 0; }
 .person-day .week-item.is-expanded .event-meta {
@@ -927,6 +953,10 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 }
 .person-day .week-item.is-expanded .source-badge,
 .person-day .week-item.is-expanded .person-chip { max-width: 200px; }
+.person-day .week-item.is-expanded .source-badge .marker-label,
+.person-day .week-item.is-expanded .person-chip .marker-label { display: inline; }
+.person-day .week-item.is-expanded .source-badge .marker-icon,
+.person-day .week-item.is-expanded .person-chip .marker-kuerzel { display: none; }
 
 /* Größere Displays */
 @media (min-width: 620px) {
