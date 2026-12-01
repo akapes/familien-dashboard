@@ -752,9 +752,10 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   overscroll-behavior-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(124, 156, 255, .6) rgba(11, 17, 32, .45);
-  cursor: pointer;
+  cursor: default;
   -webkit-tap-highlight-color: transparent;
 }
+.spalten-zeit .zeit-item.ist-aufklappbar { cursor: pointer; }
 .spalten-zeit .week-item::-webkit-scrollbar { width: 10px; }
 .spalten-zeit .week-item::-webkit-scrollbar-track { background: rgba(11, 17, 32, .45); border-radius: 0 8px 8px 0; }
 .spalten-zeit .week-item::-webkit-scrollbar-thumb {
@@ -929,7 +930,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   white-space: nowrap;
   transition: max-width .16s ease;
 }
-.person-day .week-item .person-chip { gap: 0; padding: 0 5px; }
+.person-day .week-item .person-chip { gap: 4px; padding: 0 5px; }
 .person-day .week-item .source-badge .marker-label,
 .person-day .week-item .person-chip .marker-label { display: none; }
 .person-day .week-item .source-badge:hover,

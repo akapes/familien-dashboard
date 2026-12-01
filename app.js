@@ -1253,6 +1253,9 @@
 
   function stundenPrefix(item) {
     if (!SCHULSTUNDEN_QUELLEN.includes(item.source)) return '';
+    // Hort ist kein Unterricht – auch nicht zur regulären Schulstundenzeit.
+    const text = `${item.title || ''} ${item.details || ''} ${item.hinweis || ''}`;
+    if (/\bHort\b/iu.test(text)) return '';
     const nummer = STUNDEN_STARTZEITEN[item.startTime];
     return nummer ? `${nummer}. ` : '';
   }
@@ -1744,6 +1747,7 @@
     if (state.nachPersonen) renderPeople();
     else if (state.view === 'week') renderWeek();
     else renderDay(state.view, state.view === 'today' ? 'heute' : 'morgen');
+    aufklappbarkeitMarkieren();
   }
 
   /* ---------- Initialisierung ---------- */
@@ -1760,6 +1764,7 @@
       karte.classList.add('is-expanded');
       karte.setAttribute('aria-expanded', 'true');
     }
+    aufklappbarkeitMarkieren();
   }
 
   function istAllesLesbar(karte) {
@@ -1770,6 +1775,16 @@
       if (teil.scrollWidth > teil.clientWidth + 2) return false;
     }
     return karte.scrollHeight <= karte.clientHeight + 2;
+  }
+
+  // Nur Karten, die beim Antippen tatsächlich mehr Platz bekommen, zeigen die Hand.
+  function aufklappbarkeitMarkieren() {
+    elements.content.querySelectorAll('.spalten-zeit .zeit-item').forEach((karte) => {
+      const aufklappbar = !istAllesLesbar(karte);
+      karte.classList.toggle('ist-aufklappbar', aufklappbar);
+      if (aufklappbar) karte.setAttribute('title', 'Antippen zum vollständigen Anzeigen');
+      else karte.removeAttribute('title');
+    });
   }
 
   function karteAntippen(karte) {
