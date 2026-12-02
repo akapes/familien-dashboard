@@ -316,7 +316,41 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   border-style: dashed;
   color: var(--muted);
 }
-.pdf-status-link { color: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+.pdf-status.ist-geaendert {
+  border-color: rgba(245, 185, 66, .4);
+  background: rgba(245, 185, 66, .1);
+  color: #ffe3a8;
+}
+.pdf-status-link,
+.status-link { color: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+/* Die Uhrzeit steht vorn und bleibt beim Überfliegen gut erkennbar. */
+.status-zeit { font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* MNSpro-Stand pro Tag, direkt unter der PDF-Meldung */
+.mns-status {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.pdf-status + .mns-status { margin-top: -6px; }
+.mns-status.ist-vorhanden {
+  border-color: rgba(53, 208, 165, .35);
+  background: rgba(53, 208, 165, .1);
+  color: #a8f2d9;
+}
+.mns-status.ist-geaendert {
+  border-color: rgba(245, 185, 66, .4);
+  background: rgba(245, 185, 66, .1);
+  color: #ffe3a8;
+}
+.mns-status.ist-offen {
+  border-style: dashed;
+  color: var(--muted);
+}
 
 /* Status der Datenquellen (MNSpro und Kalender) */
 .quellen-section { margin-bottom: 12px; }

@@ -38,6 +38,7 @@
     pdf: { label: 'PDF', icon: '📄', color: '#f5b942' },
     substitution: { label: 'Vertretung', icon: '🔄', color: '#ff5f6d' }
   };
+  const MNS_URL = 'https://my.mnspro.cloud';
 
   const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
   const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -106,7 +107,7 @@
     pdfInfos: {},
     pdfVersuche: {},
     pdfKlasse: '',
-    mnsAenderungen: null,
+    mnsProTag: {},
     todayKey: '',
     installPrompt: null,
     toastTimer: null,
@@ -279,13 +280,6 @@
       `${String(zeit.getHours()).padStart(2, '0')}:${String(zeit.getMinutes()).padStart(2, '0')} Uhr`;
   }
 
-  function aktualisiertText(iso) {
-    const zeit = new Date(iso);
-    if (Number.isNaN(zeit.getTime())) return '';
-    const tag = dateKey(zeit) === dateKey(new Date()) ? '' : `${formatShortDate(zeit)} `;
-    return `${tag}${uhrzeitAusIso(iso)}`;
-  }
-
   function pdfKlassenText() {
     return state.pdfKlasse ? ` für ${state.pdfKlasse}` : '';
   }
@@ -294,9 +288,18 @@
     return uhrzeitAusIso(iso).replace(/\s*Uhr$/, '');
   }
 
+  /** Uhrzeit steht immer vorn: Symbol, Uhrzeit, Strich, dann der Text. */
+  function zeitVorn(iso) {
+    return iso ? `<span class="status-zeit">${escapeHtml(uhrzeitAusIso(iso))}</span> - ` : '';
+  }
+
+  function mnsLinkHtml() {
+    return `<a class="status-link" href="${MNS_URL}" target="_blank" rel="noopener">MNSpro ↗</a>`;
+  }
+
   function pdfAenderungsText(info) {
     if (!info || typeof info.eintraege !== 'number') return '';
-    if (info.eintraege === 0) return `keine Änderung${pdfKlassenText()}`;
+    if (info.eintraege === 0) return `keine Änderungen${pdfKlassenText()}`;
     return `${info.eintraege} ${info.eintraege === 1 ? 'Änderung' : 'Änderungen'}${pdfKlassenText()}`;
   }
 
@@ -308,12 +311,12 @@
       const online = info.url
         ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">PDF online ↗</a>`
         : '';
-      const zeit = info.heruntergeladen ? ` · Stand ${escapeHtml(uhrzeitAusIso(info.heruntergeladen))}` : '';
       const aenderung = pdfAenderungsText(info);
       const kern = aenderung
         ? `Vertretungs-PDF eingelesen · ${escapeHtml(aenderung)}`
-        : 'Vertretungs-PDF vorhanden';
-      return `<p class="pdf-status ist-vorhanden" role="status">📄 ${kern}${zeit}${online ? ` · ${online}` : ''}</p>`;
+        : 'Vertretungs-PDF eingelesen';
+      const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
+      return `<p class="pdf-status ${klasse}" role="status">📄 ${zeitVorn(info.heruntergeladen)}${kern}${online ? ` · ${online}` : ''}</p>`;
     }
     // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
     if (datum.getDay() === 0 || datum.getDay() === 6) return '';
@@ -322,7 +325,24 @@
     if (!versuch) {
       return `<p class="pdf-status ist-offen" role="status">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft</p>`;
     }
-    return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${escapeHtml(uhrzeitAusIso(versuch))}</p>`;
+    return `<p class="pdf-status ist-fehlend" role="status">⚠️ ${zeitVorn(versuch)}Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden</p>`;
+  }
+
+  /** MNSpro-Stand für genau diesen Tag – Änderungen werden pro Tag gezählt. */
+  function mnsStatusHtml(key, datum) {
+    const zeit = state.quellenZeiten.mns;
+    if (!zeit) return '';
+    const tag = state.mnsProTag[key];
+    const wochenende = datum.getDay() === 0 || datum.getDay() === 6;
+    if (wochenende && (!tag || !tag.gesamt)) return '';
+    if (!tag || !tag.gesamt) {
+      return `<p class="mns-status ist-offen" role="status">📚 ${zeitVorn(zeit)}MNSpro: keine Einträge · ${mnsLinkHtml()}</p>`;
+    }
+    const text = tag.geaendert === 0
+      ? 'MNSpro: keine Änderungen'
+      : `MNSpro: ${tag.geaendert} ${tag.geaendert === 1 ? 'Änderung' : 'Änderungen'}`;
+    const klasse = tag.geaendert ? 'ist-geaendert' : 'ist-vorhanden';
+    return `<p class="mns-status ${klasse}" role="status">📚 ${zeitVorn(zeit)}${escapeHtml(text)} · ${mnsLinkHtml()}</p>`;
   }
 
   /** Kurzform für die schmalen Tagespalten der Wochenansicht. */
@@ -333,12 +353,13 @@
       const sichtbar = typeof info.eintraege === 'number'
         ? (info.eintraege === 0 ? '✓' : String(info.eintraege))
         : '✓';
-      const zeit = info.heruntergeladen ? ` · ${escapeHtml(pdfKurzZeit(info.heruntergeladen))}` : '';
+      const zeit = info.heruntergeladen ? `${escapeHtml(pdfKurzZeit(info.heruntergeladen))} · ` : '';
       const titel = `Vertretungs-PDF eingelesen${aenderung ? ` · ${aenderung}` : ''}${info.heruntergeladen ? ` · Stand ${uhrzeitAusIso(info.heruntergeladen)}` : ''}`;
       const link = info.url
         ? ` <a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener" title="PDF online öffnen" aria-label="PDF online öffnen">↗</a>`
         : '';
-      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${sichtbar}${zeit}${link}</div>`;
+      const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
+      return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${zeit}${sichtbar}${link}</div>`;
     }
     if (datum.getDay() === 0 || datum.getDay() === 6) {
       return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">PDF ·</div>';
@@ -350,6 +371,26 @@
     }
     const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${uhrzeitAusIso(versuch)}`;
     return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}</div>`;
+  }
+
+  /** MNSpro-Kurzform für die Wochenansicht. */
+  function mnsKompaktHtml(key, datum) {
+    const zeit = state.quellenZeiten.mns;
+    const tag = state.mnsProTag[key];
+    const wochenende = datum.getDay() === 0 || datum.getDay() === 6;
+    if (!zeit || (wochenende && (!tag || !tag.gesamt))) return '';
+    const kurz = escapeHtml(pdfKurzZeit(zeit));
+    if (!tag || !tag.gesamt) {
+      const titel = `MNSpro: keine Einträge · Stand ${uhrzeitAusIso(zeit)}`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">MNS – · ${kurz}</div>`;
+    }
+    const sichtbar = tag.geaendert ? String(tag.geaendert) : '✓';
+    const text = tag.geaendert
+      ? `MNSpro: ${tag.geaendert} ${tag.geaendert === 1 ? 'Änderung' : 'Änderungen'}`
+      : 'MNSpro: keine Änderungen';
+    const titel = `${text} · Stand ${uhrzeitAusIso(zeit)}`;
+    const klasse = tag.geaendert ? 'ist-geaendert' : 'ist-vorhanden';
+    return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">MNS ${sichtbar} · ${kurz}</div>`;
   }
 
   function importZeit(meta) {
@@ -390,10 +431,11 @@
     return ['Kalender', person, zusatz].filter(Boolean).join(' ');
   }
 
+  /** Neuester gültiger Zeitstempel – die Anzeige übernimmt zeitVorn(). */
   function letzteUhrzeit(zeiten) {
     const gueltig = zeiten.filter((zeit) => Number.isFinite(Date.parse(zeit)))
       .sort((a, b) => Date.parse(b) - Date.parse(a));
-    return gueltig.length ? uhrzeitAusIso(gueltig[0]) : '';
+    return gueltig.length ? gueltig[0] : '';
   }
 
   function kurzerGrund(text) {
@@ -412,19 +454,9 @@
     const mnsPerson = personFuerDatei('mnspro.json');
     const mnsName = `MNSpro${mnsPerson ? ` (${mnsPerson})` : ''}`;
 
-    let mnsZusatz = '';
-    if (mnsZeit) {
-      if (state.mnsAenderungen === 0) {
-        mnsZusatz = ` · keine Änderung · Stand ${escapeHtml(mnsZeit)}`;
-      } else if (Number.isFinite(state.mnsAenderungen) && state.mnsAenderungen > 0) {
-        mnsZusatz = ` · ${state.mnsAenderungen} ${state.mnsAenderungen === 1 ? 'Änderung' : 'Änderungen'} · Stand ${escapeHtml(mnsZeit)}`;
-      } else {
-        mnsZusatz = ` · eingelesen · Stand ${escapeHtml(mnsZeit)}`;
-      }
-    }
     const mns = mnsFehler.length
-      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}${mnsZeit ? ` · zuletzt geprüft ${escapeHtml(mnsZeit)}` : ''}</p>`
-      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${escapeHtml(mnsName)} erreichbar${mnsZusatz}</p>`;
+      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}</p>`
+      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} erreichbar · ${mnsLinkHtml()}</p>`;
 
     const kalenderMeldungen = kalenderFehler.map((warnung) => {
       const trenn = warnung.indexOf(': ');
@@ -433,11 +465,11 @@
       return `${name} unvollständig (${kurzerGrund(grund)})`;
     });
     const kalender = kalenderMeldungen.length
-      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${escapeHtml(kalenderMeldungen.join(' · '))}</p>`
-      : `<p class="quellen-status ist-vorhanden" role="status">✅ Kalender aktuell${kalenderZeit ? ` · geladen ${escapeHtml(kalenderZeit)}` : ''}</p>`;
+      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(kalenderZeit)}${escapeHtml(kalenderMeldungen.join(' · '))}</p>`
+      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${zeitVorn(kalenderZeit)}Kalender aktuell</p>`;
 
     const aktualisiert = state.letzteAktualisierung
-      ? `<p class="quellen-status ${state.aktualisierungVeraltet ? 'ist-fehlend' : 'ist-vorhanden'}" role="status">${state.aktualisierungVeraltet ? '⚠️ Aktualisierung ausgeblieben' : '🕒 Zuletzt aktualisiert'}: ${escapeHtml(aktualisiertText(state.letzteAktualisierung))}</p>`
+      ? `<p class="quellen-status ${state.aktualisierungVeraltet ? 'ist-fehlend' : 'ist-vorhanden'}" role="status">${state.aktualisierungVeraltet ? '⚠️' : '🕒'} ${zeitVorn(state.letzteAktualisierung)}${state.aktualisierungVeraltet ? 'Aktualisierung ausgeblieben' : 'Zuletzt aktualisiert'}</p>`
       : '';
 
     return aktualisiert + mns + kalender;
@@ -1067,13 +1099,20 @@
         const inhalt = roh('mnspro.json');
         mnsproTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
         state.quellenZeiten.mns = importZeit(inhalt.meta);
-        const aenderungen = Number(inhalt.meta?.aenderungen);
-        state.mnsAenderungen = inhalt.meta && inhalt.meta.aenderungen !== undefined && Number.isFinite(aenderungen)
-          ? aenderungen
-          : null;
+        // Änderungen pro Tag zählen: Vertretungen und geänderte Einträge.
+        const proTag = {};
+        mnsproTermine.forEach((eintrag) => {
+          const zaehler = proTag[eintrag.date] || (proTag[eintrag.date] = { gesamt: 0, geaendert: 0 });
+          zaehler.gesamt += 1;
+          if (eintrag.isSubstitution || eintrag.source === 'substitution' || eintrag.changes.length) {
+            zaehler.geaendert += 1;
+          }
+        });
+        state.mnsProTag = proTag;
         (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
           hinweis('mns', `${personFuerDatei('mnspro.json') || 'MNSpro'}: ${String(warnung)}`));
       } else {
+        state.mnsProTag = {};
         hinweis('mns', `${personFuerDatei('mnspro.json') || 'MNSpro'}: Stundenplan nicht verfügbar – aktuelle Unterrichtstage fehlen.`);
       }
 
@@ -1491,7 +1530,7 @@
 
     renderNotices(pdfItems);
     elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
-    const pdfZeile = pdfStatusHtml(dateKey(day), day);
+    const pdfZeile = pdfStatusHtml(dateKey(day), day) + mnsStatusHtml(dateKey(day), day);
     elements.content.innerHTML = timelineItems.length
       ? timeline(timelineItems, pdfZeile)
       : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.');
@@ -1730,8 +1769,10 @@
 
     const pdfZeile = `<div class="pdf-kopf">PDF</div>${tage.map((tag, index) => `
       <div class="pdf-zelle" style="--spalte:${index}">${pdfKompaktHtml(tag.key, tag.date)}</div>`).join('')}`;
+    const mnsZeile = `<div class="pdf-kopf">MNS</div>${tage.map((tag, index) => `
+      <div class="pdf-zelle" style="--spalte:${index}">${mnsKompaktHtml(tag.key, tag.date)}</div>`).join('')}`;
 
-    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten, pdfZeile)}`;
+    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten, pdfZeile + mnsZeile)}`;
   }
 
   function personenTage() {
@@ -1780,7 +1821,7 @@
         ${tag.hinweis ? `<span class="week-day-count">${tag.hinweis}</span>` : ''}</div>
       <span class="week-day-count">${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
-    const pdfZeile = pdfStatusHtml(tag.key, tag.date);
+    const pdfZeile = pdfStatusHtml(tag.key, tag.date) + mnsStatusHtml(tag.key, tag.date);
 
     if (!tag.items.length) {
       return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${pdfZeile}<p class="week-empty">Keine Termine</p></section>`;
