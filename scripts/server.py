@@ -51,6 +51,9 @@ SPERREN = {
     'mnspro': threading.Lock(),
     'pdf': threading.Lock(),
 }
+# Immer nur eine Verschlüsselung gleichzeitig – sonst könnten zwei Läufe
+# dieselbe data/verschluesselt.json halbfertig überschreiben.
+VERSCHLUESSELN_SPERRE = threading.Lock()
 
 
 def jetzt_iso() -> str:
@@ -111,16 +114,17 @@ def lauf_skript(name: str, argumente: list[str], mindestabstand: int = 0,
 
 def daten_verschluesseln() -> dict:
     """Nach einem Import die verschlüsselte Datei für die Oberfläche erneuern."""
-    try:
-        ergebnis = subprocess.run(
-            ['node', str(ROOT / 'scripts' / 'verschluesseln-node.js')],
-            cwd=ROOT, capture_output=True, text=True, timeout=120, check=False,
-        )
-        erfolg = ergebnis.returncode == 0
-        ausgabe = (ergebnis.stdout + ergebnis.stderr).strip()[-1000:]
-    except (OSError, subprocess.TimeoutExpired) as fehler:
-        erfolg = False
-        ausgabe = f'Verschlüsselung nicht möglich: {fehler}'
+    with VERSCHLUESSELN_SPERRE:
+        try:
+            ergebnis = subprocess.run(
+                ['node', str(ROOT / 'scripts' / 'verschluesseln-node.js')],
+                cwd=ROOT, capture_output=True, text=True, timeout=120, check=False,
+            )
+            erfolg = ergebnis.returncode == 0
+            ausgabe = (ergebnis.stdout + ergebnis.stderr).strip()[-1000:]
+        except (OSError, subprocess.TimeoutExpired) as fehler:
+            erfolg = False
+            ausgabe = f'Verschlüsselung nicht möglich: {fehler}'
     print(f'[{jetzt_iso()}] verschluesseln: {"OK" if erfolg else "FEHLER"}')
     if ausgabe:
         print(ausgabe)

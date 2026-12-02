@@ -102,6 +102,8 @@ jobs:
       - name: Vertretungsplan importieren
         run: |
           OPTIONEN="--auto"
+          # Ein manueller Start soll vorhandene Pläne wirklich neu einlesen.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then OPTIONEN="$OPTIONEN --force"; fi
           STUNDE=$(TZ=Europe/Berlin date +%H)
           if [ "$STUNDE" -ge 18 ]; then OPTIONEN="$OPTIONEN --abend"; fi
           python3 scripts/vertretungsplan.py $OPTIONEN || echo "Warnung: Vertretungsplan fehlgeschlagen"

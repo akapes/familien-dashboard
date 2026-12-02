@@ -105,6 +105,8 @@
     vertretungsDatum: '',
     pdfInfos: {},
     pdfVersuche: {},
+    pdfKlasse: '',
+    mnsAenderungen: null,
     todayKey: '',
     installPrompt: null,
     toastTimer: null,
@@ -284,6 +286,20 @@
     return `${tag}${uhrzeitAusIso(iso)}`;
   }
 
+  function pdfKlassenText() {
+    return state.pdfKlasse ? ` für ${state.pdfKlasse}` : '';
+  }
+
+  function pdfKurzZeit(iso) {
+    return uhrzeitAusIso(iso).replace(/\s*Uhr$/, '');
+  }
+
+  function pdfAenderungsText(info) {
+    if (!info || typeof info.eintraege !== 'number') return '';
+    if (info.eintraege === 0) return `keine Änderung${pdfKlassenText()}`;
+    return `${info.eintraege} ${info.eintraege === 1 ? 'Änderung' : 'Änderungen'}${pdfKlassenText()}`;
+  }
+
   function pdfStatusHtml(key, datum, nurVorhanden = false) {
     const info = state.pdfInfos[key];
     if (info && typeof info === 'object') {
@@ -292,35 +308,48 @@
       const online = info.url
         ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">PDF online ↗</a>`
         : '';
-      const zeit = info.heruntergeladen ? ` · geladen ${escapeHtml(uhrzeitAusIso(info.heruntergeladen))}` : '';
-      return `<p class="pdf-status ist-vorhanden" role="status">📄 Vertretungs-PDF vorhanden${zeit}${online ? ` · ${online}` : ''}</p>`;
+      const zeit = info.heruntergeladen ? ` · Stand ${escapeHtml(uhrzeitAusIso(info.heruntergeladen))}` : '';
+      const aenderung = pdfAenderungsText(info);
+      const kern = aenderung
+        ? `Vertretungs-PDF eingelesen · ${escapeHtml(aenderung)}`
+        : 'Vertretungs-PDF vorhanden';
+      return `<p class="pdf-status ist-vorhanden" role="status">📄 ${kern}${zeit}${online ? ` · ${online}` : ''}</p>`;
     }
     // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
     if (datum.getDay() === 0 || datum.getDay() === 6) return '';
     if (nurVorhanden) return '';
     const versuch = state.pdfVersuche[key];
-    const zusatz = versuch ? ` · zuletzt geprüft ${escapeHtml(uhrzeitAusIso(versuch))}` : '';
-    return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}</p>`;
+    if (!versuch) {
+      return `<p class="pdf-status ist-offen" role="status">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft</p>`;
+    }
+    return `<p class="pdf-status ist-fehlend" role="status">⚠️ Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${escapeHtml(uhrzeitAusIso(versuch))}</p>`;
   }
 
   /** Kurzform für die schmalen Tagespalten der Wochenansicht. */
   function pdfKompaktHtml(key, datum) {
     const info = state.pdfInfos[key];
     if (info && typeof info === 'object') {
-      const zeit = info.heruntergeladen ? ` · geladen ${uhrzeitAusIso(info.heruntergeladen)}` : '';
-      const titel = `Vertretungs-PDF vorhanden${zeit}`;
+      const aenderung = pdfAenderungsText(info);
+      const sichtbar = typeof info.eintraege === 'number'
+        ? (info.eintraege === 0 ? '✓' : String(info.eintraege))
+        : '✓';
+      const zeit = info.heruntergeladen ? ` · ${escapeHtml(pdfKurzZeit(info.heruntergeladen))}` : '';
+      const titel = `Vertretungs-PDF eingelesen${aenderung ? ` · ${aenderung}` : ''}${info.heruntergeladen ? ` · Stand ${uhrzeitAusIso(info.heruntergeladen)}` : ''}`;
       const link = info.url
-        ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">📄 Online ↗</a>`
-        : '📄';
-      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${link}</div>`;
+        ? ` <a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener" title="PDF online öffnen" aria-label="PDF online öffnen">↗</a>`
+        : '';
+      return `<div class="pdf-status pdf-status-kompakt ist-vorhanden" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${sichtbar}${zeit}${link}</div>`;
     }
     if (datum.getDay() === 0 || datum.getDay() === 6) {
       return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">PDF ·</div>';
     }
     const versuch = state.pdfVersuche[key];
-    const zusatz = versuch ? ` · zuletzt geprüft ${uhrzeitAusIso(versuch)}` : '';
-    const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${zusatz}`;
-    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ fehlt</div>`;
+    if (!versuch) {
+      const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ?</div>`;
+    }
+    const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${uhrzeitAusIso(versuch)}`;
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}</div>`;
   }
 
   function importZeit(meta) {
@@ -383,9 +412,19 @@
     const mnsPerson = personFuerDatei('mnspro.json');
     const mnsName = `MNSpro${mnsPerson ? ` (${mnsPerson})` : ''}`;
 
+    let mnsZusatz = '';
+    if (mnsZeit) {
+      if (state.mnsAenderungen === 0) {
+        mnsZusatz = ` · keine Änderung · Stand ${escapeHtml(mnsZeit)}`;
+      } else if (Number.isFinite(state.mnsAenderungen) && state.mnsAenderungen > 0) {
+        mnsZusatz = ` · ${state.mnsAenderungen} ${state.mnsAenderungen === 1 ? 'Änderung' : 'Änderungen'} · Stand ${escapeHtml(mnsZeit)}`;
+      } else {
+        mnsZusatz = ` · eingelesen · Stand ${escapeHtml(mnsZeit)}`;
+      }
+    }
     const mns = mnsFehler.length
       ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}${mnsZeit ? ` · zuletzt geprüft ${escapeHtml(mnsZeit)}` : ''}</p>`
-      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${escapeHtml(mnsName)} erreichbar${mnsZeit ? ` · geladen ${escapeHtml(mnsZeit)}` : ''}</p>`;
+      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${escapeHtml(mnsName)} erreichbar${mnsZusatz}</p>`;
 
     const kalenderMeldungen = kalenderFehler.map((warnung) => {
       const trenn = warnung.indexOf(': ');
@@ -1028,6 +1067,10 @@
         const inhalt = roh('mnspro.json');
         mnsproTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
         state.quellenZeiten.mns = importZeit(inhalt.meta);
+        const aenderungen = Number(inhalt.meta?.aenderungen);
+        state.mnsAenderungen = inhalt.meta && inhalt.meta.aenderungen !== undefined && Number.isFinite(aenderungen)
+          ? aenderungen
+          : null;
         (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : []).forEach((warnung) =>
           hinweis('mns', `${personFuerDatei('mnspro.json') || 'MNSpro'}: ${String(warnung)}`));
       } else {
@@ -1043,13 +1086,21 @@
         state.vertretungsDatum = /^\d{4}-\d{2}-\d{2}$/.test(inhalt.meta?.datum || '') ? inhalt.meta.datum : '';
         state.pdfInfos = inhalt.meta?.pdfs && typeof inhalt.meta.pdfs === 'object' ? inhalt.meta.pdfs : {};
         state.pdfVersuche = inhalt.meta?.versuche && typeof inhalt.meta.versuche === 'object' ? inhalt.meta.versuche : {};
+        state.pdfKlasse = String(inhalt.meta?.klasse || '').trim();
       } else {
         warnungHinzufuegen('Vertretungsdatei nicht verfügbar – es werden keine Vertretungen angezeigt.');
         state.vertretungsDatum = '';
+        state.pdfInfos = {};
+        state.pdfVersuche = {};
+        state.pdfKlasse = '';
       }
 
+      const pdfZeiten = Object.values(state.pdfInfos)
+        .map((info) => Date.parse(info?.heruntergeladen || ''))
+        .filter((zeit) => Number.isFinite(zeit));
       const importZeiten = [...state.quellenZeiten.kalender, state.quellenZeiten.mns]
-        .map((zeit) => Date.parse(zeit))
+        .concat(pdfZeiten)
+        .map((zeit) => (typeof zeit === 'number' ? zeit : Date.parse(zeit)))
         .filter((zeit) => Number.isFinite(zeit));
       state.letzteAktualisierung = importZeiten.length
         ? new Date(Math.max(...importZeiten)).toISOString()
@@ -1346,10 +1397,11 @@
       item.isSubstitution ? 'is-substitution' : '',
       cancelled ? 'is-cancelled' : '',
       item.isInactive ? 'is-inactive' : '',
+      istBeendet(item) ? 'is-vergangen' : '',
       badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
 
-    return `<article class="${classes}" style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
+    return `<article class="${classes}"${endeDaten(item)} style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
@@ -1465,10 +1517,54 @@
     return start === 0 && (!item.endTime || ende >= 1380);
   }
 
+  /** Endzeitpunkt eines Termins – Ganztagstermine enden mit dem Tageswechsel. */
+  function itemEndeMs(item) {
+    const tag = parseDate(item.date);
+    if (istGanztag(item)) {
+      return new Date(tag.getFullYear(), tag.getMonth(), tag.getDate() + 1).getTime();
+    }
+    return new Date(tag.getFullYear(), tag.getMonth(), tag.getDate(), 0, endMinute(item)).getTime();
+  }
+
+  function istBeendet(item) {
+    return Date.now() >= itemEndeMs(item);
+  }
+
+  function endeKlasse(item) {
+    return istBeendet(item) ? ' is-vergangen' : '';
+  }
+
+  function endeDaten(item) {
+    return ` data-ende-zeit="${itemEndeMs(item)}"`;
+  }
+
+  function jetztMinuten() {
+    const jetzt = new Date();
+    return jetzt.getHours() * 60 + jetzt.getMinutes();
+  }
+
+  /** Aktualisiert Ausgrauen und Jetzt-Linie ohne die Ansicht neu aufzubauen. */
+  function jetztAktualisieren() {
+    const jetzt = Date.now();
+    elements.content.querySelectorAll('[data-ende-zeit]').forEach((element) => {
+      const ende = Number(element.dataset.endeZeit);
+      if (Number.isFinite(ende)) element.classList.toggle('is-vergangen', jetzt >= ende);
+    });
+    const minuten = jetztMinuten();
+    elements.content.querySelectorAll('[data-jetzt-start]').forEach((element) => {
+      const start = Number(element.dataset.jetztStart);
+      const hoehe = Number(element.dataset.jetztHoehe);
+      const top = (minuten - start) * PX_PRO_MINUTE;
+      const sichtbar = Number.isFinite(top) && Number.isFinite(hoehe) && top >= 0 && top <= hoehe;
+      element.hidden = !sichtbar;
+      if (sichtbar) element.style.top = `${top}px`;
+    });
+  }
+
   function ganztagKarte(item, gradient) {
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
-    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${gradient}">
+    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${gradient}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${fachTitelHtml(item)}${sourceBadges(item)}${personChips(item)}
     </div>`;
@@ -1494,7 +1590,7 @@
       : ende;
     const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
     const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
-    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" role="button" tabindex="0" aria-expanded="false" style="${stil}">
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${zeitSpanneHtml(item)}
       <div>${zusatz}</div>
@@ -1509,6 +1605,7 @@
     const ganztagsItems = alleItems.filter(istGanztag);
     const vorbereitet = spalten.map((spalte, index) => ({
       index,
+      heute: spalte.heute === true,
       kopf: spalte.kopf,
       karte: spalte.karte,
       ganztag: spalte.items.filter(istGanztag)
@@ -1522,19 +1619,32 @@
     let achse = '';
     let hoeheStil = '';
     if (zeitItems.length) {
-      const erster = Math.min(...zeitItems.map((item) => minutenAusZeit(item.startTime)));
-      const letzter = Math.max(...zeitItems.map(endMinute));
+      const jetzt = jetztMinuten();
+      const hatHeute = vorbereitet.some((spalte) => spalte.heute);
+      let erster = Math.min(...zeitItems.map((item) => minutenAusZeit(item.startTime)));
+      let letzter = Math.max(...zeitItems.map(endMinute));
+      // Die Jetzt-Linie soll auch dann sichtbar sein, wenn heute (noch) kein Termin liegt.
+      if (hatHeute) {
+        erster = Math.min(erster, jetzt - 30);
+        letzter = Math.max(letzter, jetzt + 30);
+      }
       const start = Math.max(0, Math.floor(erster / 60) * 60 - 60);
       const ende = Math.min(1440, Math.ceil(letzter / 60) * 60 + 60);
       const hoehe = Math.max(240, (ende - start) * PX_PRO_MINUTE);
       hoeheStil = `;--achsen-hoehe:${hoehe}px`;
+      const jetztTop = hatHeute ? (jetzt - start) * PX_PRO_MINUTE : null;
       const marken = [];
       for (let minute = Math.ceil(start / 60) * 60; minute <= ende; minute += 60) {
         const stunde = String(Math.floor(minute / 60)).padStart(2, '0');
         marken.push(`<div class="zeitachse-marke" style="top:${(minute - start) * PX_PRO_MINUTE}px">${stunde}:00</div>`);
       }
+      if (jetztTop !== null) {
+        marken.push(`<div class="zeitachse-marke jetzt-marke" data-jetzt-start="${start}" data-jetzt-hoehe="${hoehe}" style="top:${jetztTop}px">Jetzt</div>`);
+      }
       achse = `<div class="skala" aria-hidden="true">${marken.join('')}</div>
-        ${vorbereitet.map((spalte) => `<div class="spalten-zeit" style="--spalte:${spalte.index}">${spalte.karten
+        ${vorbereitet.map((spalte) => `<div class="spalten-zeit" style="--spalte:${spalte.index}">${spalte.heute && jetztTop !== null
+          ? `<div class="jetzt-linie" data-jetzt-start="${start}" data-jetzt-hoehe="${hoehe}" style="top:${jetztTop}px" aria-hidden="true"></div>`
+          : ''}${spalte.karten
           .map((position) => spalte.karte(position.item, position, start))
           .join('')}</div>`).join('')}`;
     }
@@ -1585,7 +1695,7 @@
       ${tag.items.length ? tag.items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${personenGradient(item)}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
@@ -1599,6 +1709,7 @@
     </section>`);
 
     const zeitSpalten = tage.map((tag) => ({
+      heute: tag.isToday,
       kopf: `<div><span class="week-day-name">${WEEKDAYS[tag.date.getDay()]}</span>
         <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
         <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>`,
@@ -1683,7 +1794,7 @@
       ${items.length ? items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${badges ? ' hat-status' : ''}" style="--person-gradient:${personenGradient({ personen: [person] })}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div>
@@ -1698,6 +1809,7 @@
     </section>`).join('');
 
     const zeitSpalten = spalten.map(({ person, items }) => ({
+      heute: tag.isToday,
       kopf: `${personChip(person)}<span class="week-day-count">${items.length} ${items.length === 1 ? 'Termin' : 'Termine'}</span>`,
       items,
       karte: (item, position, start) => zeitKarte(
@@ -2145,15 +2257,18 @@
     const beschriftung = button.textContent;
     button.textContent = 'Aktualisiere …';
     try {
-      // Lokaler Server (Entwicklung): importiert direkt.
+      // Lokaler Server (Entwicklung): Kalender, MNSpro und PDF direkt neu einlesen.
+      // Nacheinander, damit nicht zwei Verschlüsselungsläufe gleichzeitig schreiben.
       if (!statischeSeite()) {
-        const antworten = await Promise.all([
-          fetch('./api/refresh-kalender?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null),
-          fetch('./api/refresh-pdf?force=1', { method: 'POST', cache: 'no-cache' }).catch(() => null)
-        ]);
-        if (antworten.some((antwort) => antwort?.ok)) {
+        const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
+          method: 'POST', cache: 'no-cache'
+        }).catch(() => null);
+        const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
+          method: 'POST', cache: 'no-cache'
+        }).catch(() => null);
+        if (kalenderAntwort?.ok || pdfAntwort?.ok) {
           await loadData(true);
-          toast('Kalender und Vertretungen aktualisiert.');
+          toast('Kalender, MNSpro und Vertretungs-PDF neu eingelesen.');
           return;
         }
       }
@@ -2205,14 +2320,10 @@
 
   async function hintergrundAktualisierung() {
     if (statischeSeite()) return;
-    const aufgaben = [
-      fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null)
-    ];
-    // Ab 18 Uhr beim Start prüfen, ob die Pläne für heute/morgen schon da sind.
-    if (new Date().getHours() >= 18) {
-      aufgaben.push(fetch('./api/refresh-pdf', { method: 'POST', cache: 'no-cache' }).catch(() => null));
-    }
-    await Promise.all(aufgaben);
+    // Erst Kalender/MNSpro, dann PDF – so schreiben nicht zwei Läufe gleichzeitig
+    // die verschlüsselte Datei. Die Skripte beachten ihre eigenen Mindestpausen.
+    await fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null);
+    await fetch('./api/refresh-pdf', { method: 'POST', cache: 'no-cache' }).catch(() => null);
     if (state.dateien) await loadData(true);
   }
 
@@ -2232,13 +2343,16 @@
     loadData();
     hintergrundAktualisierung();
 
-    // Ansicht wechselt automatisch, wenn ein neuer Tag beginnt.
+    // Jede Minute: beendete Termine ausgrauen und die Jetzt-Linie weiterrücken.
+    // Bei einem neuen Tag wird die Ansicht zusätzlich neu aufgebaut.
     setInterval(() => {
       const key = dateKey(new Date());
       if (key !== state.todayKey) {
         state.todayKey = key;
         elements.dateLine.textContent = formatLongDate(new Date());
         render();
+      } else {
+        jetztAktualisieren();
       }
     }, 60000);
   }

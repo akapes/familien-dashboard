@@ -181,7 +181,12 @@ def pdf_fuer_datum(links: list[str], ziel: dt.date) -> dict | None:
 
 
 def relevante_daten(heute: dt.date, abend: bool = False) -> list[dt.date]:
-    """Heute und morgen unter der Woche – am Freitagabend gar nicht, am Sonntagabend für Montag."""
+    """Alle noch kommenden Schultage dieser Woche prüfen.
+
+    So meldet die Wochenansicht einen Plan für Donnerstag oder Freitag nicht
+    vorschnell als fehlend, nur weil bisher nur heute und morgen geprüft wurden.
+    Am Freitagabend wird nichts mehr gesucht, am Sonntagabend der Montag.
+    """
     wochentag = heute.weekday()
     if wochentag == 5:  # Samstag
         return []
@@ -189,7 +194,12 @@ def relevante_daten(heute: dt.date, abend: bool = False) -> list[dt.date]:
         return [heute + dt.timedelta(days=1)] if abend else []
     if wochentag == 4:  # Freitag
         return [] if abend else [heute]
-    return [tag for tag in (heute, heute + dt.timedelta(days=1)) if tag.weekday() < 5]
+    tage = [heute]
+    tag = heute + dt.timedelta(days=1)
+    while tag.weekday() < 5:
+        tage.append(tag)
+        tag += dt.timedelta(days=1)
+    return tage
 
 
 def pdf_herunterladen(url: str) -> bytes:
@@ -615,14 +625,14 @@ def pdfs_aufraeumen(pdfordner: Path, heute: dt.date) -> None:
 
 
 def auto_main(args) -> int:
-    """Nur nach noch fehlenden Plänen der relevanten Tage suchen."""
+    """Fehlende Pläne der relevanten Tage suchen und den heutigen Plan aktuell halten."""
     heute = dt.date.fromisoformat(args.datum) if args.datum else dt.date.today()
     ziel = Path(args.ausgabe)
     daten = daten_laden(ziel)
     # Normalisierung (Dateipfad, Hinweis) auch dann dauerhaft machen, wenn nichts geladen wird.
     daten_speichern(ziel, daten)
     meta = daten['meta']
-    geladen = set(meta.get('pdfs', {}))
+    pdfs = meta.setdefault('pdfs', {})
 
     abend = bool(getattr(args, 'abend', False))
     tage = relevante_daten(heute, abend)
@@ -630,22 +640,32 @@ def auto_main(args) -> int:
         print('Keine PDF-Suche nötig – Wochenende bzw. Freitagabend.')
         return 0
 
-    fehlend = [tag for tag in tage if tag.isoformat() not in geladen]
-    if not fehlend:
-        print(f'PDFs für {", ".join(tag.strftime("%d.%m.%Y") for tag in tage)} sind schon geladen.')
-        return 0
-
     jetzt = dt.datetime.now().astimezone()
     versuche = meta.setdefault('versuche', {})
     erzwingen = bool(getattr(args, 'force', False))
-    pruefen = [
-        tag for tag in fehlend
-        if erzwingen
-        or (letzter := zeitpunkt_lesen(versuche.get(tag.isoformat()))) is None
-        or (jetzt - letzter).total_seconds() >= ABRUF_PAUSE_MINUTEN * 60
-    ]
+    pause = ABRUF_PAUSE_MINUTEN * 60
+    pruefen: list[dt.date] = []
+    for tag in tage:
+        schluessel = tag.isoformat()
+        info = pdfs.get(schluessel)
+        if info:
+            # Schon geladene Pläne werden nur am selben Tag erneut gelesen
+            # (der Plan kann sich im Laufe des Tages ändern) oder wenn der
+            # Aktualisieren-Knopf es ausdrücklich erzwingt.
+            if not erzwingen and tag != heute:
+                continue
+            letzter = zeitpunkt_lesen(info.get('heruntergeladen'))
+            if not erzwingen and letzter is not None and (jetzt - letzter).total_seconds() < pause:
+                continue
+            pruefen.append(tag)
+        else:
+            letzter = zeitpunkt_lesen(versuche.get(schluessel))
+            if not erzwingen and letzter is not None and (jetzt - letzter).total_seconds() < pause:
+                continue
+            pruefen.append(tag)
+
     if not pruefen:
-        print('Fehlende PDFs wurden erst kürzlich geprüft – nächster Versuch später.')
+        print(f'PDFs für {", ".join(tag.strftime("%d.%m.%Y") for tag in tage)} sind aktuell.')
         return 0
 
     try:
@@ -657,8 +677,11 @@ def auto_main(args) -> int:
     for tag in pruefen:
         auswahl = pdf_fuer_datum(links, tag)
         if not auswahl:
-            versuche[tag.isoformat()] = jetzt.isoformat()
-            print(f'Noch kein Vertretungs-PDF für {tag.strftime("%d.%m.%Y")} gefunden.')
+            if tag.isoformat() in pdfs:
+                print(f'PDF für {tag.strftime("%d.%m.%Y")} ist auf der Seite nicht mehr verlinkt – bisheriger Stand bleibt.')
+            else:
+                versuche[tag.isoformat()] = jetzt.isoformat()
+                print(f'Noch kein Vertretungs-PDF für {tag.strftime("%d.%m.%Y")} gefunden.')
             continue
         eintraege, warnungen, pdfpfad = pdf_verarbeiten(auswahl, args)
         ergaenzen(daten, auswahl, eintraege, warnungen, args, heute)

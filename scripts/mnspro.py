@@ -266,12 +266,37 @@ def daten_speichern(entries: list[dict], meta: dict) -> None:
     )
 
 
-def bisherige_eintraege() -> list[dict]:
+def bisherige_datei() -> dict:
     try:
         alt = json.loads(AUSGABE.read_text(encoding='utf-8'))
-        return alt.get('entries', []) if isinstance(alt, dict) else []
+        return alt if isinstance(alt, dict) else {}
     except (OSError, ValueError):
-        return []
+        return {}
+
+
+def bisherige_eintraege() -> list[dict]:
+    eintraege = bisherige_datei().get('entries', [])
+    return eintraege if isinstance(eintraege, list) else []
+
+
+def eintraege_vergleichen(alt: list[dict], neu: list[dict]) -> int:
+    """Zählt neue, entfallene und inhaltlich geänderte Einträge.
+
+    Die IDs bleiben über Läufe stabil, deshalb lassen sich die Sätze direkt
+    vergleichen. So kann die Oberfläche „keine Änderung“ melden, wenn MNSpro
+    beim erneuten Einlesen denselben Stand liefert.
+    """
+    alt_karte = {str(e.get('id')): e for e in alt if isinstance(e, dict) and e.get('id')}
+    neu_karte = {str(e.get('id')): e for e in neu if isinstance(e, dict) and e.get('id')}
+    if not alt_karte:
+        return len(neu_karte)
+    hinzugekommen = len(set(neu_karte) - set(alt_karte))
+    entfallen = len(set(alt_karte) - set(neu_karte))
+    geaendert = sum(
+        1 for schluessel in set(neu_karte) & set(alt_karte)
+        if neu_karte[schluessel] != alt_karte[schluessel]
+    )
+    return hinzugekommen + entfallen + geaendert
 
 
 def fehler_speichern(meldung: str, token_ablauf: str = '') -> None:
@@ -282,6 +307,7 @@ def fehler_speichern(meldung: str, token_ablauf: str = '') -> None:
         'tokenAblauf': token_ablauf,
         'hinweis': 'MNSpro braucht einen gültigen Token; mit Refresh-Token holt das Skript ihn automatisch neu.',
         'warnungen': [meldung],
+        'fehler': meldung,
     })
 
 
@@ -592,6 +618,7 @@ def main_gesperrt() -> int:
                 )
 
         eintraege, hinweise = eintraege_bauen(daten, beginn, argumente.tage)
+        aenderungen = eintraege_vergleichen(bisherige_eintraege(), eintraege)
         daten_speichern(eintraege, {
             'quelle': 'MNSpro',
             'person': PERSON,
@@ -601,6 +628,8 @@ def main_gesperrt() -> int:
             'zeitraumBis': (beginn + dt.timedelta(days=argumente.tage)).isoformat(),
             'hinweis': 'Konkrete Unterrichtstage aus MNSpro, ergänzend zum Wochenstundenplan.',
             'warnungen': hinweise,
+            'aenderungen': aenderungen,
+            'unveraendert': aenderungen == 0,
         })
         print(f'MNSpro: {len(eintraege)} Einträge für {PERSON} gespeichert.')
         return 0
