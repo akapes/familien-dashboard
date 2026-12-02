@@ -1450,17 +1450,45 @@
     </article>`;
   }
 
-  function timeline(items, pdfHtml = '') {
+  function uhrzeitKurz(datum = new Date()) {
+    return `${String(datum.getHours()).padStart(2, '0')}:${String(datum.getMinutes()).padStart(2, '0')}`;
+  }
+
+  /** Trennlinie für die aktuelle Uhrzeit in der normalen Tagesliste. */
+  function jetztTrennerHtml(datum = new Date()) {
+    return `<div class="jetzt-trenner" data-jetzt-trenner="1">
+      <div class="jetzt-trenner-zeit">${uhrzeitKurz(datum)}</div>
+      <div class="jetzt-trenner-linie"><span>Jetzt</span></div>
+    </div>`;
+  }
+
+  /** Position der Jetzt-Linie: vor dem ersten Termin, der noch läuft oder kommt. */
+  function jetztEinfuegeIndex(items, datum = new Date()) {
+    const minuten = datum.getHours() * 60 + datum.getMinutes();
+    let letzterZeitpunkt = null;
+    for (let index = 0; index < items.length; index += 1) {
+      if (istGanztag(items[index])) continue;
+      letzterZeitpunkt = index;
+      if (endMinute(items[index]) > minuten) return index;
+    }
+    return letzterZeitpunkt === null ? -1 : letzterZeitpunkt + 1;
+  }
+
+  function timeline(items, pdfHtml = '', mitJetzt = false) {
     if (!items.length) return pdfHtml ? `<div class="timeline">${pdfHtml}</div>` : '';
     // Die Tagesmeldung steht unmittelbar vor dem ersten Ganztags-Termin.
     const ersteGanztagPosition = items.findIndex(istGanztag);
     const einfgPosition = ersteGanztagPosition >= 0 ? ersteGanztagPosition : 0;
-    return `<div class="timeline">${items.map((item, index) => `
+    const jetzt = new Date();
+    const jetztIndex = mitJetzt ? jetztEinfuegeIndex(items, jetzt) : -1;
+    const inhalt = items.map((item, index) => `
       ${index === einfgPosition ? pdfHtml : ''}
-      <div class="timeline-item">
+      ${index === jetztIndex ? jetztTrennerHtml(jetzt) : ''}
+      <div class="timeline-item" data-termin-ende="${endMinute(item)}"${istGanztag(item) ? ' data-ganztag="1"' : ''}>
         <div class="time-col">${zeitSpanneHtml(item)}</div>
         ${eventCard(item)}
-      </div>`).join('')}</div>`;
+      </div>`).join('');
+    return `<div class="timeline">${inhalt}${jetztIndex === items.length ? jetztTrennerHtml(jetzt) : ''}</div>`;
   }
 
   function renderWarnings(zusatz = []) {
@@ -1532,7 +1560,7 @@
     elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
     const pdfZeile = pdfStatusHtml(dateKey(day), day) + mnsStatusHtml(dateKey(day), day);
     elements.content.innerHTML = timelineItems.length
-      ? timeline(timelineItems, pdfZeile)
+      ? timeline(timelineItems, pdfZeile, view === 'today')
       : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.');
   }
 
@@ -1598,6 +1626,27 @@
       element.hidden = !sichtbar;
       if (sichtbar) element.style.top = `${top}px`;
     });
+    jetztTrennerAktualisieren();
+  }
+
+  /** Hält die Jetzt-Linie in der Tagesliste an der richtigen Stelle. */
+  function jetztTrennerAktualisieren() {
+    const trenner = elements.content.querySelector('[data-jetzt-trenner]');
+    if (!trenner) return;
+    const jetzt = new Date();
+    const zeit = trenner.querySelector('.jetzt-trenner-zeit');
+    if (zeit) zeit.textContent = uhrzeitKurz(jetzt);
+    const minuten = jetzt.getHours() * 60 + jetzt.getMinutes();
+    const zeilen = Array.from(elements.content.querySelectorAll('.timeline-item[data-termin-ende]'));
+    let naechste = null;
+    let letzteZeit = null;
+    for (const zeile of zeilen) {
+      if (zeile.dataset.ganztag === '1') continue;
+      letzteZeit = zeile;
+      if (Number(zeile.dataset.terminEnde) > minuten) { naechste = zeile; break; }
+    }
+    if (naechste) naechste.before(trenner);
+    else if (letzteZeit) letzteZeit.after(trenner);
   }
 
   function ganztagKarte(item, gradient) {
