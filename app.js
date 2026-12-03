@@ -259,8 +259,17 @@
     return addDays(date, -weekday);
   }
 
+  /** ISO-Kalenderwoche (KW 1 = Woche mit dem ersten Donnerstag im Jahr). */
+  function kalenderwoche(date) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const wochentag = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - wochentag);
+    const jahresanfang = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil((((d - jahresanfang) / 86400000) + 1) / 7);
+  }
+
   function formatLongDate(date) {
-    return `${WEEKDAYS[date.getDay()]}, ${date.getDate()}. ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+    return `${WEEKDAYS[date.getDay()]}, ${date.getDate()}. ${MONTHS[date.getMonth()]} ${date.getFullYear()}, KW ${kalenderwoche(date)}`;
   }
 
   function formatShortDate(date) {
