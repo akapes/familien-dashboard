@@ -45,6 +45,32 @@ def namen() -> list[str]:
     return [eintrag['name'] for eintrag in personen()]
 
 
+def zuhause() -> dict:
+    """Gemeinsame Heimatadresse aller Personen aus personen.json lesen."""
+    daten = _laden(KONFIGURATION / 'personen.json')
+    eintrag = daten.get('zuhause')
+    if not isinstance(eintrag, dict):
+        return {}
+    adresse = str(eintrag.get('adresse', '')).strip()
+    return {'adresse': adresse} if adresse else {}
+
+
+def wege() -> dict[str, int]:
+    """Fahrradminuten je öffentlichem Schulziel (schule, mnspro)."""
+    daten = _laden(KONFIGURATION / 'personen.json')
+    eintraege = daten.get('wege', {})
+    if not isinstance(eintraege, dict):
+        return {}
+    ergebnis: dict[str, int] = {}
+    for ziel, minuten in eintraege.items():
+        try:
+            wert = int(minuten)
+        except (TypeError, ValueError):
+            continue
+        ergebnis[str(ziel).strip()] = max(1, min(120, wert))
+    return ergebnis
+
+
 def aliases() -> dict[str, str]:
     """Rollen und Spitznamen aus der Personenliste als Namenszuordnung."""
     ergebnis: dict[str, str] = {}

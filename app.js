@@ -36,7 +36,8 @@
     calendar: { label: 'Kalender', icon: '📅', color: '#6ea8ff' },
     timetable: { label: 'Stundenplan', icon: '📚', color: '#35d0a5' },
     pdf: { label: 'PDF', icon: '📄', color: '#f5b942' },
-    substitution: { label: 'Vertretung', icon: '🔄', color: '#ff5f6d' }
+    substitution: { label: 'Vertretung', icon: '🔄', color: '#ff5f6d' },
+    weg: { label: 'Weg', icon: '🚲', color: '#4ec5d4' }
   };
   const MNS_URL = 'https://my.mnspro.cloud';
 
@@ -89,6 +90,8 @@
     items: [],
     personen: [],
     quellen: {},
+    zuhause: {},
+    wege: {},
     dateien: null,
     passwort: '',
     credentialVersucht: false,
@@ -151,6 +154,10 @@
     mnspro: 'Mühlenau-Grundschule, Molsheimer Str. 7, 14195 Berlin'
   };
   const ADRESSQUELLEN = ['timetable', 'substitution', 'pdf'];
+  // Der Weg endet fünf Minuten vor dem Termin; die Dauer steht pro Ziel in
+  // konfiguration/personen.json und wird nur verschlüsselt ausgeliefert.
+  const WEG_PUFFER_MINUTEN = 5;
+  const WEG_STANDARD_MINUTEN = 15;
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
   const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
 
@@ -234,6 +241,142 @@
     if (!adresse) return item;
     if (hatAdresse(item.details) || hatAdresse(item.hinweis)) return item;
     return { ...item, details: [item.details, adresse].filter(Boolean).join(' · ') };
+  }
+
+  function adresseAusText(wert) {
+    const text = String(wert ?? '');
+    ADRESSE.lastIndex = 0;
+    let treffer;
+    while ((treffer = ADRESSE.exec(text))) {
+      const [ganz, , strasse, hausnummer] = treffer;
+      if (!IST_STRASSE.test(strasse.trim())) continue;
+      const start = treffer.index;
+      const rest = text.slice(start + ganz.length);
+      const stadt = stadtAusRest(rest);
+      const land = stadt ? (stadt.land ? { name: stadt.land } : null) : landAusRest(rest);
+      const adresse = `${strasse} ${hausnummer}`;
+      const landName = stadt?.land || land?.name || '';
+      return {
+        sichtbar: adresse + (stadt ? `, ${stadt.text}` : '') + (landName ? `, ${landName}` : ''),
+        suchbegriff: `${adresse}, ${stadt?.name || 'Berlin'}, ${landName || 'Deutschland'}`
+      };
+    }
+    return null;
+  }
+
+  function normalisierteAdresse(wert) {
+    return String(wert || '')
+      .toLocaleLowerCase('de')
+      .replace(/\bdeutschland\b/gu, '')
+      .replace(/[.,]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function zielAdresseFuer(item) {
+    const ausText = adresseAusText(item.details) || adresseAusText(item.hinweis);
+    if (ausText) return ausText;
+    const standard = standardAdresseFuer(item);
+    return standard ? { sichtbar: standard, suchbegriff: standard } : null;
+  }
+
+  /** Name und Fahrraddauer für ein öffentlich bekanntes Schulziel. */
+  function wegInfoFuer(ziel) {
+    const gesucht = normalisierteAdresse(ziel?.sichtbar || ziel?.suchbegriff);
+    if (gesucht) {
+      for (const [schluessel, adresse] of Object.entries(STANDARD_ADRESSEN)) {
+        const normal = normalisierteAdresse(adresse);
+        // Die Schule steht im Termin oft vor der Straße („Gymnasium, …“).
+        if (normal === gesucht || normal.endsWith(gesucht) || gesucht.endsWith(normal)) {
+          return {
+            name: schluessel === 'mnspro' ? 'Grundschule' : 'Schule',
+            dauer: Math.max(1, Number(state.wege[schluessel]) || WEG_STANDARD_MINUTEN)
+          };
+        }
+      }
+    }
+    return { name: '', dauer: WEG_STANDARD_MINUTEN };
+  }
+
+  function istKind(person) {
+    const eintrag = state.personen.find((kandidat) => kandidat.name === person);
+    return Boolean(eintrag && (eintrag.rollen || []).some((rolle) => /^kind\d*$/iu.test(rolle)));
+  }
+
+  function zeitAusMinuten(minuten) {
+    const begrenzt = Math.max(0, Math.min(1439, minuten));
+    return `${String(Math.floor(begrenzt / 60)).padStart(2, '0')}:${String(begrenzt % 60).padStart(2, '0')}`;
+  }
+
+  /** Eigene Weg-Termine für den ersten Termin eines Schulkindes außer Haus. */
+  function wegTermine(items) {
+    const zuhause = state.zuhause?.adresse || '';
+    const kinder = state.personen.filter((person) => istKind(person.name)).map((person) => person.name);
+    if (!zuhause || !kinder.length) return [];
+
+    const zuhauseNormal = normalisierteAdresse(zuhause);
+    const erste = new Map();
+    items.slice()
+      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
+      .forEach((item) => {
+        if (istGanztag(item) || istPdfNotiz(item)) return;
+        const betroffen = personenVon(item).includes('Alle')
+          ? kinder
+          : personenVon(item).filter((person) => kinder.includes(person));
+        betroffen.forEach((person) => {
+          const schluessel = `${item.date}|${person}`;
+          if (!erste.has(schluessel)) erste.set(schluessel, item);
+        });
+      });
+
+    const gruppen = new Map();
+    erste.forEach((item, schluesselPerson) => {
+      const person = schluesselPerson.slice(schluesselPerson.indexOf('|') + 1);
+      const ziel = zielAdresseFuer(item);
+      if (!ziel || normalisierteAdresse(ziel.sichtbar) === zuhauseNormal) return;
+      const weg = wegInfoFuer(ziel);
+      const dauer = weg.dauer;
+      const ankunft = minutenAusZeit(item.startTime) - WEG_PUFFER_MINUTEN;
+      const start = Math.max(0, ankunft - dauer);
+      const ende = Math.min(ankunft, start + dauer);
+      if (ende <= start) return;
+      const schluessel = [item.date, normalisierteAdresse(ziel.sichtbar), start, ende].join('|');
+      if (!gruppen.has(schluessel)) {
+        gruppen.set(schluessel, {
+          date: item.date,
+          startTime: zeitAusMinuten(start),
+          endTime: zeitAusMinuten(ende),
+          ziel,
+          weg,
+          dauer,
+          personen: []
+        });
+      }
+      const gruppe = gruppen.get(schluessel);
+      if (!gruppe.personen.includes(person)) gruppe.personen.push(person);
+    });
+
+    return Array.from(gruppen.values()).map((gruppe) => {
+      const personen = gruppe.personen
+        .sort((a, b) => personNamen().indexOf(a) - personNamen().indexOf(b));
+      const name = gruppe.weg?.name || '';
+      const zielText = name ? `${name}, ${gruppe.ziel.sichtbar}` : gruppe.ziel.sichtbar;
+      return {
+        id: `weg-${gruppe.date}-${gruppe.startTime}-${normalisierteAdresse(gruppe.ziel.sichtbar).replace(/\s+/g, '-')}`,
+        person: personen[0],
+        personen,
+        source: 'weg',
+        date: gruppe.date,
+        startTime: gruppe.startTime,
+        endTime: gruppe.endTime,
+        title: name ? `Weg zur ${name}` : 'Weg zum Termin',
+        details: `von Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ${zielText}`,
+        isSubstitution: false,
+        isInactive: false,
+        changes: [],
+        hinweis: ''
+      };
+    });
   }
 
   function parseDate(key) {
@@ -1031,6 +1174,22 @@
       state.quellen = nutzlast.quellen;
     }
 
+    state.zuhause = {};
+    if (nutzlast && nutzlast.zuhause && typeof nutzlast.zuhause === 'object') {
+      const adresse = String(nutzlast.zuhause.adresse || '').trim();
+      if (adresse) state.zuhause = { adresse };
+    }
+
+    state.wege = {};
+    if (nutzlast && nutzlast.wege && typeof nutzlast.wege === 'object') {
+      Object.entries(nutzlast.wege).forEach(([ziel, minuten]) => {
+        const dauer = Number(minuten);
+        if (Number.isFinite(dauer)) {
+          state.wege[ziel] = Math.max(1, Math.min(120, Math.round(dauer)));
+        }
+      });
+    }
+
     if (nutzlast && nutzlast.dateien && typeof nutzlast.dateien === 'object') {
       state.dateien = nutzlast.dateien;
       return state.dateien;
@@ -1172,7 +1331,9 @@
       const alleTermine = eintraegeZusammenfuehren(
         termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
       ).map(standardAdresseErfgaenzen);
-      state.items = sortByTime(alleTermine);
+      // Wege erst nach dem Zusammenführen bestimmen: So zählt pro Kind wirklich
+      // der erste Termin des Tages, auch wenn mehrere Quellen denselben Termin liefern.
+      state.items = sortByTime(alleTermine.concat(wegTermine(alleTermine)));
       const datumZusatz = state.vertretungsDatum
         ? ` · Vertretungen vom ${formatShortDate(parseDate(state.vertretungsDatum))}`
         : '';

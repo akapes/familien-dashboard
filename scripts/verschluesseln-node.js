@@ -55,7 +55,19 @@ async function main() {
     }
   }
 
-  const nutzlast = { personen, quellen, dateien };
+  const zuhauseRoh = personenRoh.zuhause && typeof personenRoh.zuhause === 'object'
+    ? personenRoh.zuhause : {};
+  const zuhauseAdresse = String(zuhauseRoh.adresse || '').trim();
+  const zuhause = zuhauseAdresse ? { adresse: zuhauseAdresse } : {};
+  const wege = {};
+  if (personenRoh.wege && typeof personenRoh.wege === 'object') {
+    for (const [ziel, minuten] of Object.entries(personenRoh.wege)) {
+      const wert = Number(minuten);
+      if (Number.isFinite(wert)) wege[ziel] = Math.max(1, Math.min(120, Math.round(wert)));
+    }
+  }
+
+  const nutzlast = { personen, quellen, zuhause, wege, dateien };
   const klartext = Buffer.from(JSON.stringify(nutzlast), 'utf8');
   const salt = webcrypto.getRandomValues(new Uint8Array(16));
   const iv = webcrypto.getRandomValues(new Uint8Array(12));

@@ -56,6 +56,8 @@ def main() -> int:
     nutzlast = {
         'personen': namen.personen(),
         'quellen': namen.quellen(),
+        'zuhause': namen.zuhause(),
+        'wege': namen.wege(),
         'dateien': dateien
     }
     klartext = json.dumps(nutzlast, ensure_ascii=False, separators=(',', ':')).encode('utf-8')

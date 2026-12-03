@@ -50,7 +50,18 @@ konfiguration/quellen/mnspro.json
 konfiguration/quellen/vertretungen.json
 ```
 
-`personen.json` enthält die Namen, Farben und Aliase. Jede Datei unter `quellen/` enthält die Person, der diese Quelle zugeordnet wird. Diese Dateien sind in `.gitignore` aufgeführt und werden nicht veröffentlicht.
+`personen.json` enthält die Namen, Farben und Aliase. Optional stehen dort auch die gemeinsame `zuhause`-Adresse und die Fahrraddauer je Schulziel. Weg-Termine werden für Personen mit einer `kind`-Rolle erzeugt, sobald der erste Termin des Tages außer Haus stattfindet:
+
+```json
+{
+  "zuhause": { "adresse": "Musterstraße 1, 12345 Berlin" },
+  "wege": { "schule": 15, "mnspro": 15 }
+}
+```
+
+Die Schlüssel `schule` und `mnspro` entsprechen den Schulorten, die bereits für die Stundenpläne hinterlegt sind. Fehlt ein Wert, gelten 15 Minuten.
+
+Jede Datei unter `quellen/` enthält die Person, der diese Quelle zugeordnet wird. Diese Dateien sind in `.gitignore` aufgeführt und werden nicht veröffentlicht.
 
 Die geheimen Zugangsdaten stehen in `.env.local` (siehe `.env.example`): Kalender-Links, MNSpro-Token und `DASHBOARD_PASSWORT`.
 
