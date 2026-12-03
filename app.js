@@ -463,9 +463,11 @@
     const mnsPerson = personFuerDatei('mnspro.json');
     const mnsName = `MNSpro${mnsPerson ? ` (${mnsPerson})` : ''}`;
 
+    // Der normale MNSpro-Stand steht tagesbezogen bei den Terminen. Hier bleibt
+    // nur die Störungsmeldung, damit ein fehlender Stundenplan nicht unbemerkt bleibt.
     const mns = mnsFehler.length
       ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}</p>`
-      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} erreichbar · ${mnsLinkHtml()}</p>`;
+      : '';
 
     const kalenderMeldungen = kalenderFehler.map((warnung) => {
       const trenn = warnung.indexOf(': ');
