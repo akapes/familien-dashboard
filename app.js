@@ -97,7 +97,7 @@
     sperrTimer: null,
     active: loadFilter(),
     soloed: loadSolo(),
-    view: loadView(),
+    view: viewAusUrl() || loadView(),
     nachPersonen: loadPersonenModus(),
     filterCollapsed: loadFilterCollapsed(),
     warnings: [],
@@ -517,6 +517,12 @@
 
   function loadSolo() {
     return loadPersonList(SOLO_KEY) || [];
+  }
+
+  /** Ansicht aus einem App-Verknüpfungs-Link (?view=…), sonst gespeicherte Wahl. */
+  function viewAusUrl() {
+    const wert = new URLSearchParams(location.search).get('view');
+    return ['today', 'tomorrow', 'week'].includes(wert) ? wert : '';
   }
 
   function loadView() {
@@ -2431,6 +2437,8 @@
     state.todayKey = dateKey(now);
     elements.dateLine.textContent = formatLongDate(now);
     alteAnsichtAufraeumen();
+    // Der Parameter diente nur beim Start der Verknüpfung; danach zählt die Tab-Wahl.
+    if (viewAusUrl()) history.replaceState(null, '', location.pathname + location.hash);
     loadZoom();
     bindEvents();
     syncEinstellungenAnpassen();
