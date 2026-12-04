@@ -1085,13 +1085,27 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item.is-expanded .person-chip .marker-label { display: inline; }
 
 /* Verbindungsstatus: offen = rötlich, berechnet = grünlich, Fehler = deutlich rot. */
+/* Verbindungsstatus: orange = wartet/berechnet, grün = fertig, rot = Fehler. */
 .event-card.ist-verbindung-offen,
 .week-item.ist-verbindung-offen {
-  background: linear-gradient(120deg, rgba(255, 125, 125, .10), var(--surface) 70%);
-  border-color: rgba(255, 125, 125, .38);
+  background: linear-gradient(120deg, rgba(255, 176, 64, .10), var(--surface) 70%);
+  border-color: rgba(255, 176, 64, .4);
 }
 .spalten-zeit .week-item.ist-verbindung-offen {
-  background: linear-gradient(135deg, rgba(255, 125, 125, .16), var(--surface-2) 75%);
+  background: linear-gradient(135deg, rgba(255, 176, 64, .16), var(--surface-2) 75%);
+}
+.event-card.ist-verbindung-aktiv,
+.week-item.ist-verbindung-aktiv {
+  background: linear-gradient(120deg, rgba(255, 176, 64, .18), var(--surface) 68%);
+  border-color: rgba(255, 176, 64, .68);
+  animation: verbindung-pulst 1.6s ease-in-out infinite;
+}
+.spalten-zeit .week-item.ist-verbindung-aktiv {
+  background: linear-gradient(135deg, rgba(255, 176, 64, .26), var(--surface-2) 70%);
+}
+@keyframes verbindung-pulst {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 176, 64, .0); }
+  50% { box-shadow: 0 0 10px 1px rgba(255, 176, 64, .35); }
 }
 .event-card.ist-verbindung-ok,
 .week-item.ist-verbindung-ok {

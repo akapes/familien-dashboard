@@ -170,8 +170,10 @@
   const WEG_PLAN_TAGE_VOR = 3;
   const WEG_PLAN_TAGE_NACH = 28;
   const TRANSIT_MAX_ABFRAGEN = 24;
-  const TRANSIT_URL = 'https://v6.vbb.transport.rest';
-  const TRANSIT_CACHE_KEY = 'familien-dashboard.transit-v1';
+  // BVG antwortet deutlich schneller als der VBB-Endpunkt und liefert
+  // dieselben Haltestellen-IDs für den ganzen VBB-Raum.
+  const TRANSIT_URL = 'https://v6.bvg.transport.rest';
+  const TRANSIT_CACHE_KEY = 'familien-dashboard.transit-v2';
   const TRANSIT_FAHRT_TTL_MS = 30 * 60 * 1000;
   const TRANSIT_ORT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
@@ -851,12 +853,16 @@
     fahrt.hinweis = `Nicht berechnet: ${fahrt.verbindungGrund}`;
   }
 
-  /** 'ok' = echte Verbindung, 'fehler' = Abfrage fehlgeschlagen, 'offen' = wartet noch. */
+  /**
+   * 'ok' = echte Verbindung, 'aktiv' = wird gerade berechnet,
+   * 'fehler' = Abfrage fehlgeschlagen, 'offen' = wartet noch.
+   */
   function verbindungStatus(item) {
     if (!item || item.source !== 'weg' || item.fahrt?.modus === 'rad') return '';
     // Vergangene Tage bleiben neutral: Dort wird nichts mehr nachgeladen.
     if (item.date < dateKey(new Date())) return '';
     if (item.verbindung) return 'ok';
+    if (item.verbindungLaeuft) return 'aktiv';
     if (item.verbindungFehler) return 'fehler';
     return 'offen';
   }
@@ -867,13 +873,14 @@
   }
 
   /** Eine einzelne Fahrt berechnen – auch für den Knopf „Noch mal versuchen“. */
-  async function verbindungFuerItem(fahrt, { neuZeichnen = true } = {}) {
+  async function verbindungFuerItem(fahrt, { neuZeichnen = true, startZeichnen = true } = {}) {
     if (!fahrt || fahrt.verbindungLaeuft) return;
     fahrt.verbindungLaeuft = true;
     fahrt.verbindungFehler = false;
     fahrt.verbindungGrund = '';
     fahrt.hinweis = 'Verbindung wird berechnet …';
-    if (neuZeichnen) render();
+    // Schon beim Start orange zeigen, nicht erst wenn die Fahrt fertig ist.
+    if (startZeichnen) render();
     try {
       const verbindung = await vbbVerbindungFuer(fahrt);
       if (!verbindung) throw new Error('Keine Verbindung');
@@ -901,18 +908,36 @@
         url.searchParams.set(schluessel, String(wert));
       }
     });
-    const steuerung = new AbortController();
-    const timer = setTimeout(() => steuerung.abort(), 12000);
-    try {
-      const antwort = await fetch(url.toString(), {
-        signal: steuerung.signal,
-        headers: { Accept: 'application/json' }
-      });
-      if (!antwort.ok) throw new Error(`VBB ${antwort.status}`);
-      return await antwort.json();
-    } finally {
-      clearTimeout(timer);
+    for (let versuch = 0; versuch < 2; versuch += 1) {
+      const steuerung = new AbortController();
+      const timer = setTimeout(() => steuerung.abort(), 12000);
+      try {
+        const antwort = await fetch(url.toString(), {
+          signal: steuerung.signal,
+          headers: { Accept: 'application/json' }
+        });
+        if (!antwort.ok) {
+          // Einmalige zweite Chance bei kurzen Aussetzern des Dienstes.
+          if (antwort.status >= 500 && versuch === 0) {
+            await new Promise((fertig) => setTimeout(fertig, 400));
+            continue;
+          }
+          throw new Error(`VBB ${antwort.status}`);
+        }
+        return await antwort.json();
+      } catch (fehler) {
+        const netzfehler = fehler instanceof TypeError ||
+          /Failed to fetch|NetworkError|Load failed/i.test(String(fehler));
+        if (netzfehler && versuch === 0) {
+          await new Promise((fertig) => setTimeout(fertig, 400));
+          continue;
+        }
+        throw fehler;
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw new Error('Abfrage fehlgeschlagen');
   }
 
   async function haltestelleFuer(adresse) {
