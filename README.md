@@ -50,7 +50,7 @@ konfiguration/quellen/mnspro.json
 konfiguration/quellen/vertretungen.json
 ```
 
-`personen.json` enthält die Namen, Farben und Aliase. Optional stehen dort auch die gemeinsame `zuhause`-Adresse und die Fahrraddauer je Schulziel. Weg-Termine werden für Personen mit einer `kind`-Rolle erzeugt, sobald der erste Termin des Tages außer Haus stattfindet:
+`personen.json` enthält die Namen, Farben und Aliase. Optional stehen dort auch die gemeinsame `zuhause`-Adresse und die Fahrraddauer je Schulziel. Weg-Termine werden für Personen mit einer `kind`-Rolle erzeugt, sobald der erste Termin des Tages außer Haus stattfindet; nach dem letzten Termin entsteht analog der Rückweg. Ausgefallene oder nicht beanspruchte Randstunden verschieben beide Fahrten:
 
 ```json
 {

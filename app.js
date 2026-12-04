@@ -310,69 +310,89 @@
     return `${String(Math.floor(begrenzt / 60)).padStart(2, '0')}:${String(begrenzt % 60).padStart(2, '0')}`;
   }
 
-  /** Eigene Weg-Termine für den ersten Termin eines Schulkindes außer Haus. */
+  /** Eigene Weg-Termine: morgens zum ersten und abends vom letzten Termin. */
   function wegTermine(items) {
     const zuhause = state.zuhause?.adresse || '';
     const kinder = state.personen.filter((person) => istKind(person.name)).map((person) => person.name);
     if (!zuhause || !kinder.length) return [];
 
     const zuhauseNormal = normalisierteAdresse(zuhause);
+    const sortiert = items.slice()
+      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
     const erste = new Map();
-    items.slice()
-      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
-      .forEach((item) => {
-        if (istGanztag(item) || istPdfNotiz(item)) return;
-        const betroffen = personenVon(item).includes('Alle')
-          ? kinder
-          : personenVon(item).filter((person) => kinder.includes(person));
-        betroffen.forEach((person) => {
-          const schluessel = `${item.date}|${person}`;
-          if (!erste.has(schluessel)) erste.set(schluessel, item);
-        });
+    const letzte = new Map();
+    sortiert.forEach((item) => {
+      // Ausgefallene oder nicht beanspruchte Randstunden verschieben den Weg.
+      if (istGanztag(item) || istPdfNotiz(item) || isCancelled(item) || item.isInactive) return;
+      const ziel = zielAdresseFuer(item);
+      // Termine zu Hause brauchen keine Fahrt; unbekannte Orte lassen sich nicht berechnen.
+      if (!ziel || normalisierteAdresse(ziel.sichtbar) === zuhauseNormal) return;
+      const betroffen = personenVon(item).includes('Alle')
+        ? kinder
+        : personenVon(item).filter((person) => kinder.includes(person));
+      betroffen.forEach((person) => {
+        const schluessel = `${item.date}|${person}`;
+        if (!erste.has(schluessel)) erste.set(schluessel, { item, ziel });
+        letzte.set(schluessel, { item, ziel });
       });
+    });
 
     const gruppen = new Map();
-    erste.forEach((item, schluesselPerson) => {
-      const person = schluesselPerson.slice(schluesselPerson.indexOf('|') + 1);
-      const ziel = zielAdresseFuer(item);
-      if (!ziel || normalisierteAdresse(ziel.sichtbar) === zuhauseNormal) return;
-      const weg = wegInfoFuer(ziel);
-      const dauer = weg.dauer;
-      const ankunft = minutenAusZeit(item.startTime) - WEG_PUFFER_MINUTEN;
-      const start = Math.max(0, ankunft - dauer);
-      const ende = Math.min(ankunft, start + dauer);
-      if (ende <= start) return;
-      const schluessel = [item.date, normalisierteAdresse(ziel.sichtbar), start, ende].join('|');
-      if (!gruppen.has(schluessel)) {
-        gruppen.set(schluessel, {
-          date: item.date,
-          startTime: zeitAusMinuten(start),
-          endTime: zeitAusMinuten(ende),
-          ziel,
-          weg,
-          dauer,
-          personen: []
-        });
-      }
-      const gruppe = gruppen.get(schluessel);
-      if (!gruppe.personen.includes(person)) gruppe.personen.push(person);
-    });
+    const sammeln = (auswahl, richtung) => {
+      auswahl.forEach((eintrag, schluesselPerson) => {
+        const { item, ziel } = eintrag;
+        const person = schluesselPerson.slice(schluesselPerson.indexOf('|') + 1);
+        const weg = wegInfoFuer(ziel);
+        const dauer = weg.dauer;
+        let start;
+        let ende;
+        if (richtung === 'hin') {
+          const ankunft = minutenAusZeit(item.startTime) - WEG_PUFFER_MINUTEN;
+          start = Math.max(0, ankunft - dauer);
+          ende = Math.min(ankunft, start + dauer);
+        } else {
+          start = Math.min(1439, endMinute(item));
+          ende = Math.min(1439, start + dauer);
+        }
+        if (ende <= start) return;
+        const schluessel = [richtung, item.date, normalisierteAdresse(ziel.sichtbar), start, ende].join('|');
+        if (!gruppen.has(schluessel)) {
+          gruppen.set(schluessel, {
+            richtung,
+            date: item.date,
+            start,
+            ende,
+            ziel,
+            weg,
+            dauer,
+            personen: []
+          });
+        }
+        const gruppe = gruppen.get(schluessel);
+        if (!gruppe.personen.includes(person)) gruppe.personen.push(person);
+      });
+    };
+    sammeln(erste, 'hin');
+    sammeln(letzte, 'zurueck');
 
     return Array.from(gruppen.values()).map((gruppe) => {
       const personen = gruppe.personen
         .sort((a, b) => personNamen().indexOf(a) - personNamen().indexOf(b));
       const name = gruppe.weg?.name || '';
       const zielText = name ? `${name}, ${gruppe.ziel.sichtbar}` : gruppe.ziel.sichtbar;
+      const hin = gruppe.richtung === 'hin';
       return {
-        id: `weg-${gruppe.date}-${gruppe.startTime}-${normalisierteAdresse(gruppe.ziel.sichtbar).replace(/\s+/g, '-')}`,
+        id: `${hin ? 'weg' : 'rueckweg'}-${gruppe.date}-${zeitAusMinuten(gruppe.start)}-${normalisierteAdresse(gruppe.ziel.sichtbar).replace(/\s+/g, '-')}`,
         person: personen[0],
         personen,
         source: 'weg',
         date: gruppe.date,
-        startTime: gruppe.startTime,
-        endTime: gruppe.endTime,
-        title: name ? `Weg zur ${name}` : 'Weg zum Termin',
-        details: `von Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ${zielText}`,
+        startTime: zeitAusMinuten(gruppe.start),
+        endTime: zeitAusMinuten(gruppe.ende),
+        title: hin ? (name ? `Weg zur ${name}` : 'Weg zum Termin') : 'Weg nach Hause',
+        details: hin
+          ? `von Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ${zielText}`
+          : `nach Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ab ${zielText}`,
         isSubstitution: false,
         isInactive: false,
         changes: [],
@@ -1558,9 +1578,11 @@
 
   function fachTitelHtml(item) {
     const prefix = stundenPrefix(item);
+    // Berechnete Fahrten bekommen das Fahrrad mit Abstand direkt vor den Titel.
+    const weg = item.source === 'weg' ? '🚲 ' : '';
     const fach = aenderungZuFeld(item, 'Fach');
-    if (!fach) return `${prefix}${escapeHtml(item.title)}`;
-    return `${prefix}${aenderungHtml(fach)}`;
+    if (!fach) return `${weg}${prefix}${escapeHtml(item.title)}`;
+    return `${weg}${prefix}${aenderungHtml(fach)}`;
   }
 
   function statusBadges(item) {
@@ -1616,6 +1638,7 @@
       item.isSubstitution ? 'is-substitution' : '',
       cancelled ? 'is-cancelled' : '',
       item.isInactive ? 'is-inactive' : '',
+      item.source === 'weg' ? 'is-weg' : '',
       istBeendet(item) ? 'is-vergangen' : '',
       badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
@@ -1858,7 +1881,7 @@
       : ende;
     const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
     const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
-    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${zeitSpanneHtml(item)}
       <div>${zusatz}</div>
@@ -1963,7 +1986,7 @@
       ${tag.items.length ? tag.items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
@@ -2064,7 +2087,7 @@
       ${items.length ? items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div>
