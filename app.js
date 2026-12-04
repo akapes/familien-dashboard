@@ -549,7 +549,11 @@
 
   function fahrtZwischen(von, nach, person, date) {
     const richtung = nach.ort.typ === 'zuhause' ? 'heim' : (von.ort.typ === 'zuhause' ? 'hin' : 'weiter');
-    const rad = (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
+    // Ein als Fahrradziel markierter Termin macht auch die Wege dorthin und
+    // zurück zu festen Radfahrten.
+    const radMarkiert = Boolean(von.item?.rad || nach.item?.rad);
+    const rad = radMarkiert ||
+      (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
       (von.ort.typ === 'schule' && nach.ort.typ === 'zuhause');
     const externWechsel = von.ort.typ === 'extern' && nach.ort.typ === 'extern';
     const heim = nach.ort.typ === 'zuhause';
@@ -561,7 +565,10 @@
     const puffer = rad ? WEG_PUFFER_MINUTEN : (heim ? 0 : TRANSIT_PUFFER_MINUTEN);
     let dauer;
     if (rad) {
-      dauer = Math.max(1, (von.ort.typ === 'schule' ? von.ort.dauer : nach.ort.dauer) || WEG_STANDARD_MINUTEN);
+      // Für Radwege zählt die konfigurierte Schulstrecke; sonst ein
+      // vorsichtiger Standardwert.
+      const schule = [von.ort, nach.ort].find((ort) => ort.typ === 'schule');
+      dauer = Math.max(1, (schule && schule.dauer) || WEG_STANDARD_MINUTEN);
     } else if (heim || abstand >= TRANSIT_STANDARD_MINUTEN + puffer) {
       dauer = TRANSIT_STANDARD_MINUTEN;
     } else {
@@ -574,6 +581,10 @@
     let ende;
     if (heim) {
       start = Math.max(0, von.ende);
+      ende = Math.min(1439, start + dauer);
+    } else if (rad && von.ort.typ === 'schule') {
+      // Nach dem Abholen direkt losfahren – nicht erst kurz vor dem Termin.
+      start = Math.max(0, von.ende || 0);
       ende = Math.min(1439, start + dauer);
     } else {
       const ankunft = Math.max(0, nach.start - puffer);
@@ -595,9 +606,13 @@
     let details;
     let hinweis = '';
     if (rad) {
-      details = nach.ort.typ === 'zuhause'
-        ? `nach Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · ab ${vonName} (${von.ort.adresse})`
-        : `von Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · zur ${nachName} (${nach.ort.adresse})`;
+      if (nach.ort.typ === 'zuhause') {
+        details = `nach Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · ab ${vonName} (${von.ort.adresse})`;
+      } else if (von.ort.typ === 'zuhause') {
+        details = `von Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · zur ${nachName} (${nach.ort.adresse})`;
+      } else {
+        details = `${vonName} → ${nachName} · mit dem Fahrrad · ca. ${dauer} Min.`;
+      }
     } else {
       details = `${vonName} → ${nachName} · öffentliche Verkehrsmittel · ca. ${dauer} Min.`;
       hinweis = richtung === 'heim'
@@ -1539,6 +1554,7 @@
             endTime: /^\d{2}:\d{2}$/.test(eintrag.endTime) ? eintrag.endTime : '',
             title: String(eintrag.title || 'Ohne Titel'),
             details: String(eintrag.details || ''),
+            rad: Boolean(eintrag.rad),
             isSubstitution: false,
             isInactive: Boolean(eintrag.istInaktiv)
           });
@@ -1629,7 +1645,8 @@
         changes: aenderungenZusammen(gruppe),
         isSubstitution: gruppe.some((item) => item.isSubstitution),
         istEntfallen: gruppe.some((item) => item.istEntfallen),
-        isInactive: gruppe.some((item) => item.isInactive)
+        isInactive: gruppe.some((item) => item.isInactive),
+        rad: gruppe.some((item) => item.rad)
       };
     });
   }
@@ -2207,6 +2224,8 @@
 
   function stundenPrefix(item) {
     if (!SCHULSTUNDEN_QUELLEN.includes(item.source)) return '';
+    // Pausen und Mahlzeiten sind keine Unterrichtsstunden.
+    if (/frühstück|mittagessen/iu.test(String(item.title || ''))) return '';
     // Hort ist kein Unterricht – auch nicht zur regulären Schulstundenzeit.
     const text = `${item.title || ''} ${item.details || ''} ${item.hinweis || ''}`;
     if (/\bHort\b/iu.test(text)) return '';
