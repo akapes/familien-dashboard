@@ -1084,6 +1084,48 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .person-day .week-item.is-expanded .source-badge .marker-label,
 .person-day .week-item.is-expanded .person-chip .marker-label { display: inline; }
 
+/* Verbindungsstatus: offen = rötlich, berechnet = grünlich, Fehler = deutlich rot. */
+.event-card.ist-verbindung-offen,
+.week-item.ist-verbindung-offen {
+  background: linear-gradient(120deg, rgba(255, 125, 125, .10), var(--surface) 70%);
+  border-color: rgba(255, 125, 125, .38);
+}
+.spalten-zeit .week-item.ist-verbindung-offen {
+  background: linear-gradient(135deg, rgba(255, 125, 125, .16), var(--surface-2) 75%);
+}
+.event-card.ist-verbindung-ok,
+.week-item.ist-verbindung-ok {
+  background: linear-gradient(120deg, rgba(74, 222, 158, .10), var(--surface) 70%);
+  border-color: rgba(74, 222, 158, .32);
+}
+.spalten-zeit .week-item.ist-verbindung-ok {
+  background: linear-gradient(135deg, rgba(74, 222, 158, .14), var(--surface-2) 75%);
+}
+.event-card.ist-verbindung-fehler,
+.week-item.ist-verbindung-fehler {
+  background: linear-gradient(120deg, rgba(255, 95, 109, .16), var(--surface) 68%);
+  border-color: rgba(255, 95, 109, .5);
+}
+.spalten-zeit .week-item.ist-verbindung-fehler {
+  background: linear-gradient(135deg, rgba(255, 95, 109, .22), var(--surface-2) 70%);
+}
+.verbindung-retry {
+  margin-left: 6px;
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 140, 148, .55);
+  border-radius: 999px;
+  background: rgba(255, 95, 109, .14);
+  color: #ffd2d6;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.verbindung-retry:hover,
+.verbindung-retry:focus-visible { background: rgba(255, 95, 109, .26); }
+
 /* Größere Displays */
 @media (min-width: 620px) {
   .app { padding-top: 26px; }

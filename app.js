@@ -831,6 +831,69 @@
     fahrt.fahrt.dauer = verbindung.dauer;
   }
 
+  /** Kurzer, verständlicher Grund für die Anzeige bei fehlgeschlagener Abfrage. */
+  function grundFuerFehler(fehler) {
+    const text = String(fehler?.message || fehler || '');
+    if (fehler?.name === 'AbortError' || /zeitüberschreitung|abort/i.test(text)) return 'Zeitüberschreitung';
+    if (/VBB 429/.test(text)) return 'VBB drosselt die Anfragen';
+    if (/VBB 5\d\d/.test(text)) return 'VBB ist nicht erreichbar';
+    if (/VBB 4\d\d/.test(text)) return 'VBB hat die Anfrage abgelehnt';
+    if (/Failed to fetch|NetworkError|Load failed|fetch/i.test(text)) return 'keine Internetverbindung';
+    if (/Ort nicht gefunden/.test(text)) return 'Adresse nicht gefunden';
+    if (/Haltestelle nicht gefunden/.test(text)) return 'keine Haltestelle in der Nähe';
+    if (/Keine Verbindung/.test(text)) return 'keine passende Verbindung';
+    return 'Abfrage fehlgeschlagen';
+  }
+
+  function verbindungFehlerSetzen(fahrt, fehler) {
+    fahrt.verbindungFehler = true;
+    fahrt.verbindungGrund = grundFuerFehler(fehler);
+    fahrt.hinweis = `Nicht berechnet: ${fahrt.verbindungGrund}`;
+  }
+
+  /** 'ok' = echte Verbindung, 'fehler' = Abfrage fehlgeschlagen, 'offen' = wartet noch. */
+  function verbindungStatus(item) {
+    if (!item || item.source !== 'weg' || item.fahrt?.modus === 'rad') return '';
+    // Vergangene Tage bleiben neutral: Dort wird nichts mehr nachgeladen.
+    if (item.date < dateKey(new Date())) return '';
+    if (item.verbindung) return 'ok';
+    if (item.verbindungFehler) return 'fehler';
+    return 'offen';
+  }
+
+  function verbindungKlasse(item) {
+    const status = verbindungStatus(item);
+    return status ? `ist-verbindung-${status}` : '';
+  }
+
+  /** Eine einzelne Fahrt berechnen – auch für den Knopf „Noch mal versuchen“. */
+  async function verbindungFuerItem(fahrt, { neuZeichnen = true } = {}) {
+    if (!fahrt || fahrt.verbindungLaeuft) return;
+    fahrt.verbindungLaeuft = true;
+    fahrt.verbindungFehler = false;
+    fahrt.verbindungGrund = '';
+    fahrt.hinweis = 'Verbindung wird berechnet …';
+    if (neuZeichnen) render();
+    try {
+      const verbindung = await vbbVerbindungFuer(fahrt);
+      if (!verbindung) throw new Error('Keine Verbindung');
+      verbindungAnwenden(fahrt, verbindung);
+      state.transitCache.fahrten[fahrt.id] = { wert: verbindung, zeit: Date.now() };
+      transitCacheSpeichern();
+    } catch (fehler) {
+      verbindungFehlerSetzen(fahrt, fehler);
+    } finally {
+      fahrt.verbindungLaeuft = false;
+      if (neuZeichnen) render();
+    }
+  }
+
+  async function verbindungErneutVersuchen(id) {
+    const fahrt = state.items.find((item) => item.id === id && item.source === 'weg');
+    if (!fahrt || fahrt.verbindungLaeuft) return;
+    await verbindungFuerItem(fahrt);
+  }
+
   async function vbbJson(pfad, parameter) {
     const url = new URL(`${TRANSIT_URL}${pfad}`);
     Object.entries(parameter || {}).forEach(([schluessel, wert]) => {
@@ -960,18 +1023,8 @@
           verbindungAnwenden(fahrt, gecacht);
           geaendert = true;
         } else {
-          try {
-            const verbindung = await vbbVerbindungFuer(fahrt);
-            if (!verbindung) throw new Error('Keine Verbindung');
-            verbindungAnwenden(fahrt, verbindung);
-            state.transitCache.fahrten[fahrt.id] = { wert: verbindung, zeit: Date.now() };
-            transitCacheSpeichern();
-            geaendert = true;
-          } catch (_) {
-            fahrt.verbindungFehler = true;
-            fahrt.hinweis = `Verbindung konnte nicht geladen werden · ca. ${fahrt.fahrt.dauer} Min.`;
-            geaendert = true;
-          }
+          await verbindungFuerItem(fahrt, { neuZeichnen: false });
+          geaendert = true;
         }
         // Schon während des Ladens sichtbar machen, nicht erst nach allen.
         if (geaendert && (nummer + 1) % 3 === 0) {
@@ -2184,6 +2237,10 @@
 
   // „Mitnehmen“ ist wichtig und steht deshalb direkt unter der Überschrift – fett und vor allen anderen Texten.
   function detailsHtml(item, klasse = 'event-details') {
+    // Bei Bus und Bahn gehören Linie, Zeit und Dauer in eine Zeile.
+    if (item.source === 'weg' && item.fahrt?.modus !== 'rad') {
+      return `<p class="${klasse}">${textMitAdressLinks(item.details || '')}</p>`;
+    }
     const teile = String(item.details || '').split(' · ')
       .map((teil) => teil.trim())
       .filter(Boolean);
@@ -2215,6 +2272,14 @@
     return `<p class="${klasse} raum-details">Raum ${aenderungHtml(raum)}</p>`;
   }
 
+  function verbindungHinweisHtml(item, klasse = 'event-details') {
+    if (!item.hinweis) return '';
+    const knopf = item.verbindungFehler && !item.verbindungLaeuft
+      ? ` <button type="button" class="verbindung-retry" data-verbindung-retry="${escapeHtml(item.id)}" aria-label="Verbindung noch einmal versuchen">↻ Noch mal versuchen</button>`
+      : '';
+    return `<p class="${klasse}">${textMitAdressLinks(item.hinweis)}${knopf}</p>`;
+  }
+
   function eventCard(item) {
     const meta = SOURCES[item.source] || SOURCES.calendar;
     const cancelled = isCancelled(item);
@@ -2225,6 +2290,7 @@
       cancelled ? 'is-cancelled' : '',
       item.isInactive ? 'is-inactive' : '',
       item.source === 'weg' ? 'is-weg' : '',
+      verbindungKlasse(item),
       istBeendet(item) ? 'is-vergangen' : '',
       badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
@@ -2235,7 +2301,7 @@
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
       ${detailsHtml(item)}
       ${raumZeile(item)}
-      ${item.hinweis ? `<p class="event-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
+      ${verbindungHinweisHtml(item, 'event-details')}
     </article>`;
   }
 
@@ -2467,7 +2533,7 @@
       : ende;
     const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
     const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
-    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${zeitSpanneHtml(item)}
       <div>${zusatz}</div>
@@ -2572,14 +2638,14 @@
       ${tag.items.length ? tag.items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
             <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
-            ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
+            ${verbindungHinweisHtml(item, 'week-details')}
           </div>
         </div>`;
       }).join('') : '<p class="week-empty">Keine Termine</p>'}
@@ -2597,7 +2663,7 @@
          <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
-         ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,
+         ${verbindungHinweisHtml(item, 'week-details')}`,
         position,
         start,
         personenGradient(item)
@@ -2673,7 +2739,7 @@
       ${items.length ? items.map((item) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div>
@@ -2681,7 +2747,7 @@
             <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
             ${detailsHtml(item, 'week-details')}
             ${raumZeile(item, 'week-details')}
-            ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}
+            ${verbindungHinweisHtml(item, 'week-details')}
           </div>
         </div>`;
       }).join('') : '<p class="week-empty">Keine Termine</p>'}
@@ -2697,7 +2763,7 @@
          <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
-         ${item.hinweis ? `<p class="week-details">${textMitAdressLinks(item.hinweis)}</p>` : ''}`,
+         ${verbindungHinweisHtml(item, 'week-details')}`,
         position,
         start,
         personenGradient({ personen: [person] })
@@ -2908,6 +2974,13 @@
 
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
+    const erneut = event.target.closest?.('[data-verbindung-retry]');
+    if (erneut && elements.content.contains(erneut)) {
+      event.preventDefault();
+      event.stopPropagation();
+      verbindungErneutVersuchen(erneut.getAttribute('data-verbindung-retry'));
+      return;
+    }
     const karte = karteVonKlick(event);
     if (karte && istScrollbarBereich(karte, event)) return;
     karteAntippen(karte);
@@ -2915,6 +2988,7 @@
 
   function handleContentKeydown(event) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest?.('[data-verbindung-retry]')) return;
     const karte = karteVonKlick(event);
     if (!karte) return;
     event.preventDefault();
