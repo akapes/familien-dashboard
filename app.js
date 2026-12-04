@@ -123,7 +123,9 @@
     zoom: 1,
     letzteAktualisierung: '',
     aktualisierungVeraltet: false,
-    syncAufloesen: null
+    syncAufloesen: null,
+    transitCache: { orte: {}, fahrten: {} },
+    transitLaeuft: false
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -160,6 +162,18 @@
   // verschlüsselt ausgeliefert.
   const WEG_PUFFER_MINUTEN = 5;
   const WEG_STANDARD_MINUTEN = 20;
+  // Fahrten zu anderen Terminen: Bus und Bahn mit zehn Minuten Luft,
+  // damit auch eine Verbindung später noch erreicht werden kann.
+  const TRANSIT_PUFFER_MINUTEN = 10;
+  const TRANSIT_STANDARD_MINUTEN = 35;
+  const WEG_HORIZONT_TAGE = 7;
+  const WEG_PLAN_TAGE_VOR = 3;
+  const WEG_PLAN_TAGE_NACH = 28;
+  const TRANSIT_MAX_ABFRAGEN = 24;
+  const TRANSIT_URL = 'https://v6.vbb.transport.rest';
+  const TRANSIT_CACHE_KEY = 'familien-dashboard.transit-v1';
+  const TRANSIT_FAHRT_TTL_MS = 30 * 60 * 1000;
+  const TRANSIT_ORT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
   const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
 
@@ -238,15 +252,41 @@
     return '';
   }
 
-  function standardAdresseErfgaenzen(item) {
-    const adresse = standardAdresseFuer(item);
-    if (!adresse) return item;
-    if (hatAdresse(item.details) || hatAdresse(item.hinweis)) return item;
-    return { ...item, details: [item.details, adresse].filter(Boolean).join(' · ') };
+  function istTransition(item) {
+    return /^\s*(nach\s+hause|abgeholt)\b/iu.test(String(item.title || ''));
+  }
+
+  function istReiseEintrag(item) {
+    return /^\s*reise\s+mit\s+ziel\b/iu.test(String(item.title || ''));
+  }
+
+  // Nachmittagsangebote wie Chor, Stimmbildung oder Schwimmen finden nicht
+  // automatisch in der Schule statt. Ihr Ort kommt aus dem Kalender oder aus
+  // einer gleichnamigen Terminserie, nie aus der Schuladresse.
+  function istExterneAktivitaet(item) {
+    return /chor|stimm|gitarre|schwimm|probe[n]?\b|tutti|gesang|musik|theater|töpfer|toepfer|ballett|turnen|reiten|tennis|fußball|fussball|handball|schlagzeug|klavier/i
+      .test(String(item.title || ''));
+  }
+
+  function istMusikKontext(item) {
+    return /chor|stimm|probe[n]?\b|tutti|gesang|musik|gitarre|schlagzeug|klavier/i
+      .test(String(item.title || ''));
+  }
+
+  function titelSchluessel(text) {
+    return String(text || '')
+      .toLocaleLowerCase('de')
+      .replace(/&/g, ' und ')
+      .replace(/[^a-zäöüß0-9]+/gu, ' ')
+      .replace(/\b(der|die|das|und|mit|plus|zu|zur|zum|am|um|im|in)\b/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   function adresseAusText(wert) {
-    const text = String(wert ?? '');
+    // Google Kalender trennt Straße und Hausnummer oft mit einem geschützten
+    // Leerzeichen. Für die Erkennung zählt es wie ein normales Leerzeichen.
+    const text = String(wert ?? '').replace(/[\u00a0\u202f\u2009\t]/gu, ' ');
     ADRESSE.lastIndex = 0;
     let treffer;
     while ((treffer = ADRESSE.exec(text))) {
@@ -275,34 +315,114 @@
       .trim();
   }
 
-  function zielAdresseFuer(item) {
-    const ausText = adresseAusText(item.details) || adresseAusText(item.hinweis);
-    if (ausText) return ausText;
-    const standard = standardAdresseFuer(item);
-    return standard ? { sichtbar: standard, suchbegriff: standard } : null;
+  function adresseAusItem(item) {
+    return adresseAusText(item.details) || adresseAusText(item.hinweis);
   }
 
-  /** Name und Fahrraddauer für ein öffentlich bekanntes Schulziel. */
-  function wegInfoFuer(ziel) {
-    const gesucht = normalisierteAdresse(ziel?.sichtbar || ziel?.suchbegriff);
-    if (gesucht) {
-      for (const [schluessel, adresse] of Object.entries(STANDARD_ADRESSEN)) {
-        const normal = normalisierteAdresse(adresse);
-        // Die Schule steht im Termin oft vor der Straße („Gymnasium, …“).
-        if (normal === gesucht || normal.endsWith(gesucht) || gesucht.endsWith(normal)) {
-          return {
-            name: schluessel === 'mnspro' ? 'Grundschule' : 'Schule',
-            dauer: Math.max(1, Number(state.wege[schluessel]) || WEG_STANDARD_MINUTEN)
-          };
-        }
+  /** Nur Straße und Hausnummer vergleichen – Schulbezirk und Zusätze zählen nicht. */
+  function strasseNummer(adresse) {
+    ADRESSE.lastIndex = 0;
+    let treffer;
+    while ((treffer = ADRESSE.exec(String(adresse || '')))) {
+      if (IST_STRASSE.test(treffer[2].trim())) {
+        return normalisierteAdresse(`${treffer[2]} ${treffer[3]}`);
       }
     }
-    return { name: '', dauer: WEG_STANDARD_MINUTEN };
+    return normalisierteAdresse(adresse);
   }
 
-  function istKind(person) {
-    const eintrag = state.personen.find((kandidat) => kandidat.name === person);
-    return Boolean(eintrag && (eintrag.rollen || []).some((rolle) => /^kind\d*$/iu.test(rolle)));
+  function gleicheStrasse(a, b) {
+    const erste = strasseNummer(a);
+    const zweite = strasseNummer(b);
+    if (!erste || !zweite) return false;
+    return erste === zweite || erste.startsWith(`${zweite} `) || zweite.startsWith(`${erste} `);
+  }
+
+  // Gleichnamige Termine erinnern ihren Ort: „A-Chor/Tutti“ findet so den
+  // Ruppin-Ort aus „A-Chor + Tutti“, „Stimmb.“ den aus „Stimmbildung“.
+  function ortsErinnerungBauen(items) {
+    const erinnerung = new Map();
+    items.forEach((item) => {
+      if (istTransition(item) || istReiseEintrag(item) || !istExterneAktivitaet(item)) return;
+      const ziel = adresseAusItem(item);
+      if (!ziel) return;
+      const schluessel = titelSchluessel(item.title);
+      if (schluessel && !erinnerung.has(schluessel)) erinnerung.set(schluessel, ziel);
+    });
+    return erinnerung;
+  }
+
+  function erinnerteAdresse(item, erinnerung) {
+    if (!istExterneAktivitaet(item)) return null;
+    const schluessel = titelSchluessel(item.title);
+    if (!schluessel) return null;
+    if (erinnerung.has(schluessel)) return erinnerung.get(schluessel);
+    let bester = null;
+    erinnerung.forEach((ziel, kandidat) => {
+      if (kandidat === schluessel) return;
+      const passt = kandidat.startsWith(`${schluessel} `) || schluessel.startsWith(`${kandidat} `) ||
+        (schluessel.length >= 6 && kandidat.length >= 6 &&
+          (kandidat.includes(schluessel) || schluessel.includes(kandidat)));
+      if (!passt) return;
+      const abstand = Math.abs(kandidat.length - schluessel.length);
+      if (!bester || abstand < bester.abstand) bester = { ziel, abstand };
+    });
+    return bester ? bester.ziel : null;
+  }
+
+  // Generalprobe & Co. stehen im Stundenplan ohne Adresse, liegen aber am
+  // selben Nachmittag wie eine bekannte Chorprobe. Nur Musiktermine werden
+  // so ergänzt – Arzt, Kita oder Arbeit erben keinen fremden Ort.
+  function nachbarAdresse(item, items, erinnerung) {
+    if (!istMusikKontext(item)) return null;
+    const eigenePersonen = personenVon(item);
+    const eigeneZeit = minutenAusZeit(item.startTime);
+    let bester = null;
+    items.forEach((anderer) => {
+      if (anderer === item || anderer.date !== item.date || !istMusikKontext(anderer)) return;
+      const personen = personenVon(anderer);
+      if (!personen.some((person) => person === 'Alle' || eigenePersonen.includes(person))) return;
+      const ziel = adresseAusItem(anderer) || erinnerteAdresse(anderer, erinnerung);
+      if (!ziel) return;
+      const abstand = Math.abs(minutenAusZeit(anderer.startTime) - eigeneZeit);
+      if (abstand > 240) return;
+      if (!bester || abstand < bester.abstand) bester = { ziel, abstand };
+    });
+    return bester ? bester.ziel : null;
+  }
+
+  function standardAdresseErfgaenzen(items) {
+    const erinnerung = ortsErinnerungBauen(items);
+    return items.map((item) => {
+      if (istTransition(item) || istReiseEintrag(item) || adresseAusItem(item)) return item;
+      const extern = istExterneAktivitaet(item);
+      const erinnert = extern
+        ? (erinnerteAdresse(item, erinnerung) || nachbarAdresse(item, items, erinnerung))
+        : null;
+      if (erinnert) {
+        return { ...item, details: [item.details, erinnert.sichtbar].filter(Boolean).join(' · ') };
+      }
+      // Bei Chor, Schwimmen & Co. keinen Schulort erfinden, wenn der echte
+      // Ort (noch) fehlt. Der Hinweis macht die Lücke sichtbar, statt eine
+      // Fahrt zu erfinden.
+      if (extern) {
+        return {
+          ...item,
+          hinweis: [item.hinweis, 'Adresse fehlt · Fahrt nicht berechnet'].filter(Boolean).join(' · ')
+        };
+      }
+      const adresse = standardAdresseFuer(item);
+      if (!adresse) return item;
+      return { ...item, details: [item.details, adresse].filter(Boolean).join(' · ') };
+    });
+  }
+
+  function zielAdresseFuer(item) {
+    const ausText = adresseAusItem(item);
+    if (ausText) return ausText;
+    if (istTransition(item) || istReiseEintrag(item) || istExterneAktivitaet(item)) return null;
+    const standard = standardAdresseFuer(item);
+    return standard ? { sichtbar: standard, suchbegriff: standard } : null;
   }
 
   function zeitAusMinuten(minuten) {
@@ -310,95 +430,559 @@
     return `${String(Math.floor(begrenzt / 60)).padStart(2, '0')}:${String(begrenzt % 60).padStart(2, '0')}`;
   }
 
-  /** Eigene Weg-Termine: morgens zum ersten und abends vom letzten Termin. */
-  function wegTermine(items) {
-    const zuhause = state.zuhause?.adresse || '';
-    const kinder = state.personen.filter((person) => istKind(person.name)).map((person) => person.name);
-    if (!zuhause || !kinder.length) return [];
+  /** Ort eines Termins: Zuhause, Schule oder ein auswärtiges Ziel. */
+  function ortFuerItem(item) {
+    const ziel = zielAdresseFuer(item);
+    if (!ziel) return null;
+    const adresse = ziel.sichtbar;
+    const heim = state.zuhause?.adresse || '';
+    if (heim && gleicheStrasse(adresse, heim)) {
+      return { typ: 'zuhause', name: 'Zuhause', adresse: heim, dauer: 0 };
+    }
+    for (const [schluessel, schulAdresse] of Object.entries(STANDARD_ADRESSEN)) {
+      if (gleicheStrasse(adresse, schulAdresse)) {
+        return {
+          typ: 'schule',
+          schluessel,
+          name: schluessel === 'mnspro' ? 'Grundschule' : 'Schule',
+          adresse: schulAdresse,
+          dauer: Math.max(1, Number(state.wege[schluessel]) || WEG_STANDARD_MINUTEN)
+        };
+      }
+    }
+    return { typ: 'extern', name: kurzOrt(adresse), adresse, dauer: TRANSIT_STANDARD_MINUTEN };
+  }
 
-    const zuhauseNormal = normalisierteAdresse(zuhause);
-    const sortiert = items.slice()
-      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-    const erste = new Map();
-    const letzte = new Map();
-    sortiert.forEach((item) => {
-      // Ausgefallene oder nicht beanspruchte Randstunden verschieben den Weg.
-      if (istGanztag(item) || istPdfNotiz(item) || isCancelled(item) || item.isInactive) return;
-      const ziel = zielAdresseFuer(item);
-      // Termine zu Hause brauchen keine Fahrt; unbekannte Orte lassen sich nicht berechnen.
-      if (!ziel || normalisierteAdresse(ziel.sichtbar) === zuhauseNormal) return;
-      const betroffen = personenVon(item).includes('Alle')
-        ? kinder
-        : personenVon(item).filter((person) => kinder.includes(person));
-      betroffen.forEach((person) => {
-        const schluessel = `${item.date}|${person}`;
-        if (!erste.has(schluessel)) erste.set(schluessel, { item, ziel });
-        letzte.set(schluessel, { item, ziel });
+  function kurzOrt(adresse) {
+    return String(adresse || '').split(',')[0].trim() || 'Termin';
+  }
+
+  function kurzTitel(text) {
+    const sauber = String(text || '').replace(/\s*\([^)]*\)\s*/gu, ' ').replace(/\s+/g, ' ').trim();
+    return sauber.length > 26 ? `${sauber.slice(0, 25).trim()}…` : sauber;
+  }
+
+  function gleicherOrt(a, b) {
+    if (!a || !b || a.typ !== b.typ) return false;
+    if (a.typ === 'zuhause') return true;
+    if (a.typ === 'schule') return a.schluessel === b.schluessel;
+    return gleicheStrasse(a.adresse, b.adresse);
+  }
+
+  function itemEndeMinute(item) {
+    const start = minutenAusZeit(item.startTime);
+    const ende = minutenAusZeit(item.endTime);
+    return ende > start ? ende : start + KARTEN_MINUTEN;
+  }
+
+  /** Aufenthalte einer Person an einem Tag, ohne reine Fahrthinweise. */
+  function tagesStopps(artikel) {
+    const stopps = [];
+    artikel
+      .filter((item) => !istGanztag(item) && !istPdfNotiz(item) && !isCancelled(item) &&
+        !item.isInactive && !istReiseEintrag(item))
+      .sort((a, b) => minutenAusZeit(a.startTime) - minutenAusZeit(b.startTime))
+      .forEach((item) => {
+        const start = minutenAusZeit(item.startTime);
+        if (start <= 0) return;
+        if (istTransition(item)) {
+          const letzte = stopps[stopps.length - 1];
+          if (letzte && letzte.ort.typ !== 'zuhause' && start > letzte.ende) letzte.ende = start;
+          if (/^nach\s+hause/iu.test(item.title)) {
+            stopps.push({
+              ort: { typ: 'zuhause', name: 'Zuhause', adresse: state.zuhause.adresse, dauer: 0 },
+              start, ende: start, titel: 'Zuhause'
+            });
+          } else if (letzte) {
+            // „Abgeholt“ beendet den Aufenthalt; die nächste Fahrt startet dort.
+            letzte.abgeholt = true;
+          }
+          return;
+        }
+        const ort = ortFuerItem(item);
+        if (!ort) return;
+        const ende = Math.max(start + 1, itemEndeMinute(item));
+        const letzte = stopps[stopps.length - 1];
+        if (letzte && gleicherOrt(letzte.ort, ort)) {
+          letzte.ende = Math.max(letzte.ende, ende);
+          if (!letzte.item) letzte.item = item;
+          return;
+        }
+        stopps.push({ ort, start, ende, titel: item.title || ort.name, item });
       });
+    // Aufeinanderfolgende Zuhause-Hinweise zusammenfassen.
+    return stopps.reduce((liste, stopp) => {
+      const letzte = liste[liste.length - 1];
+      if (letzte && letzte.ort.typ === 'zuhause' && stopp.ort.typ === 'zuhause') {
+        letzte.ende = Math.max(letzte.ende, stopp.ende);
+      } else {
+        liste.push({ ...stopp });
+      }
+      return liste;
+    }, []);
+  }
+
+  /** Nach der letzten Schulstunde erst nach Hause, wenn der nächste Termin es zulässt. */
+  function heimfahrtEinplanen(stopps) {
+    let schulIndex = -1;
+    for (let index = stopps.length - 1; index >= 0; index -= 1) {
+      if (stopps[index].ort.typ === 'schule') { schulIndex = index; break; }
+    }
+    if (schulIndex < 0) return stopps;
+    const schule = stopps[schulIndex];
+    const naechster = stopps[schulIndex + 1];
+    if (!naechster || naechster.ort.typ !== 'extern') return stopps;
+    const heimWeg = schule.ort.dauer || WEG_STANDARD_MINUTEN;
+    const ankunftZuhause = schule.ende + heimWeg;
+    const abZuhause = naechster.start - TRANSIT_PUFFER_MINUTEN - TRANSIT_STANDARD_MINUTEN;
+    // Passt der Umweg über Zuhause nicht, geht es direkt zum auswärtigen Termin.
+    if (ankunftZuhause > abZuhause) return stopps;
+    const kopie = stopps.slice();
+    kopie.splice(schulIndex + 1, 0, {
+      ort: { typ: 'zuhause', name: 'Zuhause', adresse: state.zuhause.adresse, dauer: 0 },
+      start: ankunftZuhause, ende: abZuhause, titel: 'Zuhause'
     });
+    return kopie;
+  }
 
-    const gruppen = new Map();
-    const sammeln = (auswahl, richtung) => {
-      auswahl.forEach((eintrag, schluesselPerson) => {
-        const { item, ziel } = eintrag;
-        const person = schluesselPerson.slice(schluesselPerson.indexOf('|') + 1);
-        const weg = wegInfoFuer(ziel);
-        const dauer = weg.dauer;
-        let start;
-        let ende;
-        if (richtung === 'hin') {
-          const ankunft = minutenAusZeit(item.startTime) - WEG_PUFFER_MINUTEN;
-          start = Math.max(0, ankunft - dauer);
-          ende = Math.min(ankunft, start + dauer);
-        } else {
-          start = Math.min(1439, endMinute(item));
-          ende = Math.min(1439, start + dauer);
-        }
-        if (ende <= start) return;
-        const schluessel = [richtung, item.date, normalisierteAdresse(ziel.sichtbar), start, ende].join('|');
-        if (!gruppen.has(schluessel)) {
-          gruppen.set(schluessel, {
-            richtung,
-            date: item.date,
-            start,
-            ende,
-            ziel,
-            weg,
-            dauer,
-            personen: []
-          });
-        }
-        const gruppe = gruppen.get(schluessel);
-        if (!gruppe.personen.includes(person)) gruppe.personen.push(person);
-      });
+  function fahrtZwischen(von, nach, person, date) {
+    const richtung = nach.ort.typ === 'zuhause' ? 'heim' : (von.ort.typ === 'zuhause' ? 'hin' : 'weiter');
+    const rad = (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
+      (von.ort.typ === 'schule' && nach.ort.typ === 'zuhause');
+    const externWechsel = von.ort.typ === 'extern' && nach.ort.typ === 'extern';
+    const heim = nach.ort.typ === 'zuhause';
+    const abstand = nach.start - von.ende;
+    // Zwischen zwei auswärtigen Terminen mit nur wenigen Minuten ist kein
+    // eigener Weg sinnvoll – dort wird nur der Ort gewechselt.
+    if (!rad && !heim && abstand < 6) return null;
+    const knapp = !rad && externWechsel && abstand < TRANSIT_STANDARD_MINUTEN + TRANSIT_PUFFER_MINUTEN;
+    const puffer = rad ? WEG_PUFFER_MINUTEN : (heim ? 0 : TRANSIT_PUFFER_MINUTEN);
+    let dauer;
+    if (rad) {
+      dauer = Math.max(1, (von.ort.typ === 'schule' ? von.ort.dauer : nach.ort.dauer) || WEG_STANDARD_MINUTEN);
+    } else if (heim || abstand >= TRANSIT_STANDARD_MINUTEN + puffer) {
+      dauer = TRANSIT_STANDARD_MINUTEN;
+    } else {
+      // Zu wenig Zeit für die volle Schätzung: lieber eine kürzere Fahrt
+      // anzeigen, als den nächsten Termin zu überlappen. Die echte
+      // Verbindung ersetzt diesen Wert, sobald sie geladen ist.
+      dauer = Math.max(5, Math.min(TRANSIT_STANDARD_MINUTEN, abstand - Math.min(puffer, 5)));
+    }
+    let start;
+    let ende;
+    if (heim) {
+      start = Math.max(0, von.ende);
+      ende = Math.min(1439, start + dauer);
+    } else {
+      const ankunft = Math.max(0, nach.start - puffer);
+      start = Math.max(von.ende || 0, ankunft - dauer);
+      ende = Math.min(1439, start + dauer);
+    }
+    if (ende <= start) return null;
+    const vonName = von.ort.typ === 'zuhause' ? 'Zuhause'
+      : (von.ort.typ === 'schule' ? von.ort.name : (von.titel || von.ort.name));
+    const nachName = nach.ort.typ === 'zuhause' ? 'Zuhause'
+      : (nach.ort.typ === 'schule' ? nach.ort.name : (nach.titel || nach.ort.name));
+    const titel = nach.ort.typ === 'zuhause'
+      ? 'Weg nach Hause'
+      : (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule'
+        ? `Weg zur ${nach.ort.name}`
+        : `Weg zu ${kurzTitel(nachName)}`);
+    const vonAdresse = von.ort.typ === 'zuhause' ? state.zuhause.adresse : von.ort.adresse;
+    const nachAdresse = nach.ort.typ === 'zuhause' ? state.zuhause.adresse : nach.ort.adresse;
+    let details;
+    let hinweis = '';
+    if (rad) {
+      details = nach.ort.typ === 'zuhause'
+        ? `nach Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · ab ${vonName} (${von.ort.adresse})`
+        : `von Zuhause · mit dem Fahrrad · ca. ${dauer} Min. · zur ${nachName} (${nach.ort.adresse})`;
+    } else {
+      details = `${vonName} → ${nachName} · öffentliche Verkehrsmittel · ca. ${dauer} Min.`;
+      hinweis = richtung === 'heim'
+        ? 'Verbindung wird berechnet …'
+        : `${knapp ? 'knapper Anschluss · ' : `${TRANSIT_PUFFER_MINUTEN} Min. Puffer · `}Verbindung wird berechnet …`;
+    }
+    const startTime = zeitAusMinuten(start);
+    const endTime = zeitAusMinuten(ende);
+    return {
+      id: `weg-${date}-${startTime}-${titelSchluessel(titel)}-${titelSchluessel(vonName)}-${titelSchluessel(nachName)}`,
+      person,
+      personen: [person],
+      source: 'weg',
+      date,
+      startTime,
+      endTime,
+      title: titel,
+      details,
+      symbol: rad ? '🚲' : '🚌',
+      fahrt: {
+        modus: rad ? 'rad' : 'oepnv',
+        richtung,
+        vonAdresse,
+        nachAdresse,
+        vonName,
+        nachName,
+        abMinute: start,
+        anMinute: ende,
+        bereitMinute: Math.max(0, von.ende || 0),
+        zielMinute: heim ? 0 : Math.max(0, nach.start - puffer),
+        terminMinute: heim ? 0 : nach.start,
+        dauer,
+        puffer,
+        abgeholt: Boolean(von.abgeholt)
+      },
+      isSubstitution: false,
+      isInactive: false,
+      changes: [],
+      hinweis
     };
-    sammeln(erste, 'hin');
-    sammeln(letzte, 'zurueck');
+  }
 
+  function fahrtenAusStopps(stopps, person, date) {
+    const heim = { typ: 'zuhause', name: 'Zuhause', adresse: state.zuhause.adresse, dauer: 0 };
+    const kette = stopps.slice();
+    if (kette.length && kette[0].ort.typ !== 'zuhause') {
+      kette.unshift({ ort: heim, start: 0, ende: 0, titel: 'Zuhause' });
+    }
+    const letzter = kette[kette.length - 1];
+    if (letzter && letzter.ort.typ !== 'zuhause') {
+      kette.push({ ort: heim, start: letzter.ende, ende: letzter.ende, titel: 'Zuhause' });
+    }
+    const fahrten = [];
+    for (let index = 0; index < kette.length - 1; index += 1) {
+      const von = kette[index];
+      const nach = kette[index + 1];
+      if (gleicherOrt(von.ort, nach.ort)) continue;
+      const fahrt = fahrtZwischen(von, nach, person, date);
+      if (fahrt) fahrten.push(fahrt);
+    }
+    return fahrten;
+  }
+
+  function gruppiereFahrten(fahrten) {
+    const gruppen = new Map();
+    fahrten.forEach((fahrt) => {
+      if (!gruppen.has(fahrt.id)) gruppen.set(fahrt.id, { ...fahrt, personen: [] });
+      const gruppe = gruppen.get(fahrt.id);
+      if (!gruppe.personen.includes(fahrt.person)) gruppe.personen.push(fahrt.person);
+    });
     return Array.from(gruppen.values()).map((gruppe) => {
       const personen = gruppe.personen
         .sort((a, b) => personNamen().indexOf(a) - personNamen().indexOf(b));
-      const name = gruppe.weg?.name || '';
-      const zielText = name ? `${name}, ${gruppe.ziel.sichtbar}` : gruppe.ziel.sichtbar;
-      const hin = gruppe.richtung === 'hin';
-      return {
-        id: `${hin ? 'weg' : 'rueckweg'}-${gruppe.date}-${zeitAusMinuten(gruppe.start)}-${normalisierteAdresse(gruppe.ziel.sichtbar).replace(/\s+/g, '-')}`,
-        person: personen[0],
-        personen,
-        source: 'weg',
-        date: gruppe.date,
-        startTime: zeitAusMinuten(gruppe.start),
-        endTime: zeitAusMinuten(gruppe.ende),
-        title: hin ? (name ? `Weg zur ${name}` : 'Weg zum Termin') : 'Weg nach Hause',
-        details: hin
-          ? `von Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ${zielText}`
-          : `nach Zuhause · mit dem Fahrrad · ca. ${gruppe.dauer} Min. · ab ${zielText}`,
-        isSubstitution: false,
-        isInactive: false,
-        changes: [],
-        hinweis: ''
-      };
+      return { ...gruppe, person: personen[0], personen };
     });
+  }
+
+  /** Tageskette je Person: Zuhause, Schule, auswärtige Termine und zurück. */
+  function wegTermine(items) {
+    const zuhause = state.zuhause?.adresse || '';
+    if (!zuhause || !state.personen.length) return [];
+    // Nur der überschaubare Zeitraum um heute braucht Fahrten. Stundenplan
+    // und Kalender reichen teils Monate weiter.
+    const von = dateKey(addDays(new Date(), -WEG_PLAN_TAGE_VOR));
+    const bis = dateKey(addDays(new Date(), WEG_PLAN_TAGE_NACH));
+    const alle = [];
+    state.personen.forEach(({ name: person }) => {
+      const eigene = items.filter((item) => {
+        if (item.date < von || item.date > bis) return false;
+        const personen = personenVon(item);
+        return personen.includes(person) || personen.includes('Alle');
+      });
+      const tage = new Map();
+      eigene.forEach((item) => {
+        if (!tage.has(item.date)) tage.set(item.date, []);
+        tage.get(item.date).push(item);
+      });
+      tage.forEach((tagesItems, date) => {
+        const stopps = heimfahrtEinplanen(tagesStopps(tagesItems));
+        alle.push(...fahrtenAusStopps(stopps, person, date));
+      });
+    });
+    return gruppiereFahrten(alle);
+  }
+
+  // Die Kalenderzeiten sind Berliner Wandzeit, die VBB-API rechnet in UTC.
+  // Deshalb hier bewusst über Europe/Berlin umrechnen – unabhängig davon,
+  // welche Zeitzone das Gerät eingestellt hat.
+  const BERLIN_TEILE = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+  });
+
+  function berlinWerte(millis) {
+    const werte = {};
+    BERLIN_TEILE.formatToParts(new Date(millis)).forEach(({ type, value }) => {
+      werte[type] = value;
+    });
+    return werte;
+  }
+
+  function berlinOffsetMinuten(millis) {
+    const werte = berlinWerte(millis);
+    const alsUtc = Date.UTC(
+      Number(werte.year), Number(werte.month) - 1, Number(werte.day),
+      Number(werte.hour) % 24, Number(werte.minute), Number(werte.second)
+    );
+    return (alsUtc - millis) / 60000;
+  }
+
+  function isoZeit(date, minuten) {
+    const [jahr, monat, tag] = String(date).split('-').map(Number);
+    const naiv = Date.UTC(jahr, monat - 1, tag, Math.floor(minuten / 60), minuten % 60);
+    return new Date(naiv - berlinOffsetMinuten(naiv) * 60000).toISOString();
+  }
+
+  function minuteAusIso(iso) {
+    const millis = Date.parse(String(iso || ''));
+    if (!Number.isFinite(millis)) return 0;
+    const werte = berlinWerte(millis);
+    return (Number(werte.hour) % 24) * 60 + Number(werte.minute);
+  }
+
+  function symbolFuerProdukte(produkte) {
+    const alle = produkte.join(' ');
+    if (/national|regional|express|suburban/i.test(alle)) return '🚆';
+    if (/subway/i.test(alle)) return '🚇';
+    if (/tram/i.test(alle)) return '🚋';
+    if (/ferry/i.test(alle)) return '⛴️';
+    return '🚌';
+  }
+
+  function verbindungZusammenfassen(journey, fahrt) {
+    const legs = Array.isArray(journey?.legs) ? journey.legs : [];
+    if (!legs.length) return null;
+    const erster = legs[0];
+    const letzter = legs[legs.length - 1];
+    if (!erster.departure || !letzter.arrival) return null;
+    const abMinute = minuteAusIso(erster.departure);
+    const anMinute = minuteAusIso(letzter.arrival);
+    const linien = [];
+    const produkte = [];
+    let nurFuss = true;
+    legs.forEach((leg) => {
+      const line = leg.line;
+      if (leg.walking || !line) return;
+      nurFuss = false;
+      const name = line.name || '';
+      if (name && !linien.includes(name)) linien.push(name);
+      if (line.product && !produkte.includes(line.product)) produkte.push(line.product);
+    });
+    const abHalt = erster.origin?.name || fahrt.fahrt.vonName;
+    const anHalt = letzter.destination?.name || fahrt.fahrt.nachName;
+    const dauer = Math.max(1, anMinute - abMinute);
+    const ziel = fahrt.fahrt.terminMinute ?? fahrt.fahrt.anMinute;
+    const puffer = Math.max(0, ziel - anMinute);
+    const heim = fahrt.fahrt.richtung === 'heim';
+    return {
+      abMinute,
+      anMinute,
+      dauer,
+      abZeit: zeitAusMinuten(abMinute),
+      anZeit: zeitAusMinuten(anMinute),
+      abHalt,
+      anHalt,
+      linien,
+      produkt: produkte[0] || '',
+      symbol: nurFuss ? '🚶' : symbolFuerProdukte(produkte),
+      nurFuss,
+      details: nurFuss
+        ? `zu Fuß · ca. ${dauer} Min. · ${abHalt} → ${anHalt}`
+        : `${linien.join(' → ') || 'Bus/Bahn'} · ${zeitAusMinuten(abMinute)}–${zeitAusMinuten(anMinute)} · ${dauer} Min.`,
+      hinweis: `${abHalt} → ${anHalt}${heim ? '' : (anMinute > ziel ? ' · Ankunft nach Terminbeginn' : ` · ${puffer} Min. Puffer`)}`
+    };
+  }
+
+  function transitCacheLaden() {
+    try {
+      const roh = JSON.parse(localStorage.getItem(TRANSIT_CACHE_KEY) || 'null');
+      if (!roh || typeof roh !== 'object') return;
+      state.transitCache = {
+        orte: roh.orte && typeof roh.orte === 'object' ? roh.orte : {},
+        fahrten: roh.fahrten && typeof roh.fahrten === 'object' ? roh.fahrten : {}
+      };
+    } catch (_) { /* Cache nicht lesbar */ }
+  }
+
+  function transitCacheSpeichern() {
+    try {
+      localStorage.setItem(TRANSIT_CACHE_KEY, JSON.stringify(state.transitCache));
+    } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function cachedVerbindung(fahrt) {
+    const eintrag = state.transitCache.fahrten[fahrt.id];
+    if (!eintrag || !eintrag.wert) return null;
+    if (Date.now() - Number(eintrag.zeit || 0) > TRANSIT_FAHRT_TTL_MS) return null;
+    return eintrag.wert;
+  }
+
+  function verbindungAnwenden(fahrt, verbindung) {
+    if (!verbindung) return;
+    fahrt.verbindung = verbindung;
+    fahrt.startTime = verbindung.abZeit;
+    fahrt.endTime = verbindung.anZeit;
+    fahrt.symbol = verbindung.symbol;
+    fahrt.details = verbindung.details;
+    fahrt.hinweis = verbindung.hinweis;
+    fahrt.fahrt.modus = verbindung.nurFuss ? 'fuss' : 'oepnv';
+    fahrt.fahrt.abMinute = verbindung.abMinute;
+    fahrt.fahrt.anMinute = verbindung.anMinute;
+    fahrt.fahrt.dauer = verbindung.dauer;
+  }
+
+  async function vbbJson(pfad, parameter) {
+    const url = new URL(`${TRANSIT_URL}${pfad}`);
+    Object.entries(parameter || {}).forEach(([schluessel, wert]) => {
+      if (wert !== undefined && wert !== null && wert !== '') {
+        url.searchParams.set(schluessel, String(wert));
+      }
+    });
+    const steuerung = new AbortController();
+    const timer = setTimeout(() => steuerung.abort(), 12000);
+    try {
+      const antwort = await fetch(url.toString(), {
+        signal: steuerung.signal,
+        headers: { Accept: 'application/json' }
+      });
+      if (!antwort.ok) throw new Error(`VBB ${antwort.status}`);
+      return await antwort.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function haltestelleFuer(adresse) {
+    const schluessel = normalisierteAdresse(adresse);
+    const gecacht = state.transitCache.orte[schluessel];
+    if (gecacht?.wert && Date.now() - Number(gecacht.zeit || 0) < TRANSIT_ORT_TTL_MS) {
+      return gecacht.wert;
+    }
+    const orte = await vbbJson('/locations', { query: adresse, results: 4 });
+    const punkt = (Array.isArray(orte) ? orte : []).find((ort) =>
+      Number.isFinite(ort.latitude) && Number.isFinite(ort.longitude));
+    if (!punkt) throw new Error('Ort nicht gefunden');
+    const nah = await vbbJson('/locations/nearby', {
+      latitude: punkt.latitude,
+      longitude: punkt.longitude,
+      results: 4,
+      stops: true,
+      addresses: false,
+      poi: false
+    });
+    const halt = (Array.isArray(nah) ? nah : []).find((ort) => ort.type === 'stop' && ort.id);
+    if (!halt) throw new Error('Haltestelle nicht gefunden');
+    const wert = { id: halt.id, name: halt.name || punkt.name || adresse };
+    state.transitCache.orte[schluessel] = { wert, zeit: Date.now() };
+    transitCacheSpeichern();
+    return wert;
+  }
+
+  async function vbbVerbindungFuer(fahrt) {
+    const von = await haltestelleFuer(fahrt.fahrt.vonAdresse);
+    const nach = await haltestelleFuer(fahrt.fahrt.nachAdresse);
+    const basis = {
+      from: von.id,
+      to: nach.id,
+      results: 6,
+      transfers: 2,
+      language: 'de',
+      startWithWalking: true
+    };
+    const ankunftMinute = (journey) => {
+      const legs = journey?.legs || [];
+      return minuteAusIso(legs[legs.length - 1]?.arrival);
+    };
+    const hole = async (abMinute) => {
+      const daten = await vbbJson('/journeys', {
+        ...basis,
+        departure: isoZeit(fahrt.date, abMinute)
+      });
+      const journeys = Array.isArray(daten?.journeys) ? daten.journeys : [];
+      return journeys.filter((journey) => {
+        const ab = minuteAusIso(journey?.legs?.[0]?.departure);
+        return ab >= abMinute - 1;
+      });
+    };
+
+    const heim = fahrt.fahrt.richtung === 'heim';
+    const ziel = fahrt.fahrt.zielMinute ?? fahrt.fahrt.anMinute;
+    let journeys = await hole(fahrt.fahrt.abMinute);
+    if (!journeys.length) throw new Error('Keine Verbindung');
+    let auswahl;
+    if (heim) {
+      auswahl = journeys[0];
+    } else {
+      // Am liebsten die späteste Verbindung, die noch zehn Minuten vor dem
+      // Termin ankommt.
+      let puenktlich = journeys.filter((journey) => ankunftMinute(journey) <= ziel);
+      if (!puenktlich.length) {
+        // Die Schätzung war zu knapp: noch einmal ab dem tatsächlichen
+        // Aufbruchsort suchen, damit keine spätere Verbindung verschenkt wird.
+        const bereit = Math.max(0, Number(fahrt.fahrt.bereitMinute) || 0);
+        if (bereit < fahrt.fahrt.abMinute - 1) {
+          const frueher = await hole(bereit);
+          if (frueher.length) {
+            journeys = frueher.concat(journeys);
+            puenktlich = journeys.filter((journey) => ankunftMinute(journey) <= ziel);
+          }
+        }
+      }
+      if (puenktlich.length) {
+        puenktlich.sort((a, b) =>
+          minuteAusIso(a.legs[0].departure) - minuteAusIso(b.legs[0].departure));
+        auswahl = puenktlich[puenktlich.length - 1];
+      } else {
+        auswahl = journeys.reduce((beste, journey) =>
+          ankunftMinute(journey) < ankunftMinute(beste) ? journey : beste, journeys[0]);
+      }
+    }
+    return verbindungZusammenfassen(auswahl, fahrt);
+  }
+
+  async function transitFahrtenAktualisieren() {
+    if (state.transitLaeuft) return;
+    state.transitLaeuft = true;
+    try {
+      transitCacheLaden();
+      const heute = dateKey(new Date());
+      const grenze = dateKey(addDays(new Date(), WEG_HORIZONT_TAGE));
+      const offen = state.items
+        .filter((item) => item.source === 'weg' && item.fahrt?.modus === 'oepnv' &&
+          item.fahrt.vonAdresse && item.fahrt.nachAdresse &&
+          item.date >= heute && item.date <= grenze && !item.verbindung && !item.verbindungFehler)
+        .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
+        .slice(0, TRANSIT_MAX_ABFRAGEN);
+      let geaendert = false;
+      for (const [nummer, fahrt] of offen.entries()) {
+        const gecacht = cachedVerbindung(fahrt);
+        if (gecacht) {
+          verbindungAnwenden(fahrt, gecacht);
+          geaendert = true;
+        } else {
+          try {
+            const verbindung = await vbbVerbindungFuer(fahrt);
+            if (!verbindung) throw new Error('Keine Verbindung');
+            verbindungAnwenden(fahrt, verbindung);
+            state.transitCache.fahrten[fahrt.id] = { wert: verbindung, zeit: Date.now() };
+            transitCacheSpeichern();
+            geaendert = true;
+          } catch (_) {
+            fahrt.verbindungFehler = true;
+            fahrt.hinweis = `Verbindung konnte nicht geladen werden · ca. ${fahrt.fahrt.dauer} Min.`;
+            geaendert = true;
+          }
+        }
+        // Schon während des Ladens sichtbar machen, nicht erst nach allen.
+        if (geaendert && (nummer + 1) % 3 === 0) {
+          render();
+          geaendert = false;
+        }
+      }
+      if (geaendert) render();
+    } finally {
+      state.transitLaeuft = false;
+    }
   }
 
   function parseDate(key) {
@@ -1350,17 +1934,18 @@
       state.soloed = state.soloed.filter((name) => state.personen.some((person) => person.name === name));
       renderFilter();
 
-      const alleTermine = eintraegeZusammenfuehren(
+      const alleTermine = standardAdresseErfgaenzen(eintraegeZusammenfuehren(
         termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
-      ).map(standardAdresseErfgaenzen);
-      // Wege erst nach dem Zusammenführen bestimmen: So zählt pro Kind wirklich
-      // der erste Termin des Tages, auch wenn mehrere Quellen denselben Termin liefern.
+      ));
+      // Wege erst nach dem Zusammenführen bestimmen: So zählt pro Person wirklich
+      // die Tageskette aus Aufenthalten, auch wenn mehrere Quellen denselben Termin liefern.
       state.items = sortByTime(alleTermine.concat(wegTermine(alleTermine)));
       const datumZusatz = state.vertretungsDatum
         ? ` · Vertretungen vom ${formatShortDate(parseDate(state.vertretungsDatum))}`
         : '';
       elements.syncLine.textContent = `${state.items.length} Termine geladen${datumZusatz} · offline verfügbar`;
       render();
+      transitFahrtenAktualisieren();
     } catch (error) {
       console.error('Dashboard-Daten konnten nicht geladen werden:', error);
       showError();
@@ -1528,7 +2113,8 @@
     return quellen.map((source) => {
       const meta = SOURCES[source] || SOURCES.calendar;
       const label = escapeHtml(meta.label);
-      return `<span class="source-badge" style="--source-color:${meta.color}" title="${label}" aria-label="${label}" data-label="${label}" tabindex="0"><span class="marker-icon" aria-hidden="true">${meta.icon}</span><span class="marker-label">${label}</span></span>`;
+      const icon = source === 'weg' ? (item.symbol || meta.icon) : meta.icon;
+      return `<span class="source-badge" style="--source-color:${meta.color}" title="${label}" aria-label="${label}" data-label="${label}" tabindex="0"><span class="marker-icon" aria-hidden="true">${icon}</span><span class="marker-label">${label}</span></span>`;
     }).join('');
   }
 
@@ -1578,8 +2164,8 @@
 
   function fachTitelHtml(item) {
     const prefix = stundenPrefix(item);
-    // Berechnete Fahrten bekommen das Fahrrad mit Abstand direkt vor den Titel.
-    const weg = item.source === 'weg' ? '🚲 ' : '';
+    // Berechnete Fahrten bekommen ihr Verkehrsmittel mit Abstand vor den Titel.
+    const weg = item.source === 'weg' ? `${item.symbol || '🚲'} ` : '';
     const fach = aenderungZuFeld(item, 'Fach');
     if (!fach) return `${weg}${prefix}${escapeHtml(item.title)}`;
     return `${weg}${prefix}${aenderungHtml(fach)}`;
