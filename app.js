@@ -154,10 +154,12 @@
     mnspro: 'Mühlenau-Grundschule, Molsheimer Str. 7, 14195 Berlin'
   };
   const ADRESSQUELLEN = ['timetable', 'substitution', 'pdf'];
-  // Der Weg endet fünf Minuten vor dem Termin; die Dauer steht pro Ziel in
-  // konfiguration/personen.json und wird nur verschlüsselt ausgeliefert.
+  // Die Zeiten sind Tür-zu-Tür gedacht: inklusive Rad anschließen, Fußweg,
+  // Ampeln und Kinder-Tempo. Der Weg endet fünf Minuten vor dem Termin.
+  // Die Dauer steht pro Ziel in konfiguration/personen.json und wird nur
+  // verschlüsselt ausgeliefert.
   const WEG_PUFFER_MINUTEN = 5;
-  const WEG_STANDARD_MINUTEN = 15;
+  const WEG_STANDARD_MINUTEN = 20;
   const LAND_MUSTER = /^[ \t]*,[ \t]*(Deutschland|Germany)\b/iu;
   const STADT_MUSTER = /^[ \t]*,[ \t]*(?:(\d{5})[ \t]+)?([A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}(?:[ \t]+[A-ZÄÖÜ][\wÄÖÜäöüß'-]{1,30}){0,2})/u;
 

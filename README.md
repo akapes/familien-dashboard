@@ -55,11 +55,11 @@ konfiguration/quellen/vertretungen.json
 ```json
 {
   "zuhause": { "adresse": "Musterstraße 1, 12345 Berlin" },
-  "wege": { "schule": 15, "mnspro": 15 }
+  "wege": { "schule": 30, "mnspro": 16 }
 }
 ```
 
-Die Schlüssel `schule` und `mnspro` entsprechen den Schulorten, die bereits für die Stundenpläne hinterlegt sind. Fehlt ein Wert, gelten 15 Minuten.
+Die Schlüssel `schule` und `mnspro` entsprechen den Schulorten, die bereits für die Stundenpläne hinterlegt sind. Die Minuten sind Tür-zu-Tür-Werte: inklusive Rad anschließen, Fußweg, Ampeln, Kinder-Tempo und etwas Puffer. Fehlt ein Wert, gelten 20 Minuten.
 
 Jede Datei unter `quellen/` enthält die Person, der diese Quelle zugeordnet wird. Diese Dateien sind in `.gitignore` aufgeführt und werden nicht veröffentlicht.
 
