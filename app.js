@@ -1363,17 +1363,39 @@
     return loadPersonList(SOLO_KEY) || [];
   }
 
+  const ANSICHTEN = ['yesterday', 'today', 'tomorrow', 'week-prev', 'week', 'week-next'];
+  const TAGE_OFFSET = { yesterday: -1, today: 0, tomorrow: 1 };
+
+  function istTagesAnsicht(view = state.view) {
+    return Object.prototype.hasOwnProperty.call(TAGE_OFFSET, view);
+  }
+
+  function istWochenAnsicht(view = state.view) {
+    return view === 'week-prev' || view === 'week' || view === 'week-next';
+  }
+
+  function wochenOffset(view = state.view) {
+    if (view === 'week-prev') return -1;
+    if (view === 'week-next') return 1;
+    return 0;
+  }
+
+  function ansichtTage(view = state.view) {
+    if (istTagesAnsicht(view)) return 1;
+    return 7;
+  }
+
   /** Ansicht aus einem App-Verknüpfungs-Link (?view=…), sonst gespeicherte Wahl. */
   function viewAusUrl() {
     const wert = new URLSearchParams(location.search).get('view');
-    return ['today', 'tomorrow', 'week'].includes(wert) ? wert : '';
+    return ANSICHTEN.includes(wert) ? wert : '';
   }
 
   function loadView() {
     try {
       const saved = localStorage.getItem(VIEW_KEY);
       if (saved === 'people') return 'week';
-      if (['today', 'tomorrow', 'week'].includes(saved)) return saved;
+      if (ANSICHTEN.includes(saved)) return saved;
     } catch (_) { /* Speicher nicht verfügbar */ }
     return 'today';
   }
@@ -2448,12 +2470,19 @@
     return state.active.length === state.personen.length ? 'alle Personen' : state.active.join(' + ');
   }
 
-  function renderDay(view, label) {
+  function tagesLabel(view) {
+    if (view === 'yesterday') return 'gestern';
+    if (view === 'tomorrow') return 'morgen';
+    return 'heute';
+  }
+
+  function renderDay(view) {
     const today = new Date();
-    const day = addDays(today, view === 'today' ? 0 : 1);
+    const day = addDays(today, TAGE_OFFSET[view] || 0);
     const dayItems = visibleItems().filter((item) => item.date === dateKey(day));
     const pdfItems = dayItems.filter(istPdfNotiz);
     const timelineItems = dayItems.filter((item) => !istPdfNotiz(item));
+    const label = tagesLabel(view);
 
     renderNotices(pdfItems);
     elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
@@ -2650,9 +2679,33 @@
     </div></div>`;
   }
 
+  function wochenLabel(offset) {
+    if (offset === -1) return 'letzte Woche';
+    if (offset === 1) return 'nächste Woche';
+    return 'diese Woche';
+  }
+
+  function tabBeschriften() {
+    const basis = startOfWeek(new Date());
+    [
+      ['week-prev', 'Letzte Woche', -1],
+      ['week', 'Diese Woche', 0],
+      ['week-next', 'Nächste Woche', 1]
+    ].forEach(([view, name, offset]) => {
+      const montag = addDays(basis, offset * 7);
+      const sonntag = addDays(montag, 6);
+      const kw = kalenderwoche(montag);
+      const button = elements.tabs.find((tab) => tab.dataset.view === view);
+      if (!button) return;
+      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">KW ${kw} · ${formatShortDate(montag)}–${formatShortDate(sonntag)}</span>`;
+      button.title = `${name}: ${formatShortDate(montag)}–${formatShortDate(sonntag)} (KW ${kw})`;
+      button.setAttribute('aria-label', `${name}, Kalenderwoche ${kw}, ${formatShortDate(montag)} bis ${formatShortDate(sonntag)}`);
+    });
+  }
+
   function renderWeek() {
     const today = new Date();
-    const monday = startOfWeek(today);
+    const monday = addDays(startOfWeek(today), wochenOffset() * 7);
     const sunday = addDays(monday, 6);
     const from = dateKey(monday);
     const to = dateKey(sunday);
@@ -2660,7 +2713,7 @@
     const pdfItems = weekItems.filter(istPdfNotiz);
 
     renderNotices(pdfItems);
-    elements.statusLine.textContent = `${weekItems.length} ${weekItems.length === 1 ? 'Eintrag' : 'Einträge'} diese Woche · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
+    elements.statusLine.textContent = `${weekItems.length} ${weekItems.length === 1 ? 'Eintrag' : 'Einträge'} ${wochenLabel(wochenOffset())} · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
 
     const tage = Array.from({ length: 7 }, (_, index) => {
       const date = addDays(monday, index);
@@ -2727,8 +2780,8 @@
     const today = new Date();
     const heuteKey = dateKey(today);
 
-    if (state.view === 'week') {
-      const monday = startOfWeek(today);
+    if (istWochenAnsicht()) {
+      const monday = addDays(startOfWeek(today), wochenOffset() * 7);
       return Array.from({ length: 7 }, (_, index) => {
         const date = addDays(monday, index);
         const key = dateKey(date);
@@ -2743,13 +2796,14 @@
       });
     }
 
-    const date = addDays(today, state.view === 'tomorrow' ? 1 : 0);
+    const date = addDays(today, TAGE_OFFSET[state.view] || 0);
     const key = dateKey(date);
+    const hinweis = state.view === 'yesterday' ? 'Gestern' : (state.view === 'tomorrow' ? 'Morgen' : 'Heute');
     return [{
       date,
       key,
       titel: `${WEEKDAYS[date.getDay()]}, ${formatShortDate(date)}`,
-      hinweis: state.view === 'tomorrow' ? 'Morgen' : 'Heute',
+      hinweis,
       isToday: state.view === 'today',
       items: visibleItems().filter((item) => item.date === key)
     }];
@@ -2827,8 +2881,8 @@
     const pdfItems = alleItems.filter(istPdfNotiz);
 
     renderNotices(pdfItems);
-    const bereich = state.view === 'week'
-      ? 'diese Woche · nach Personen und Tagen'
+    const bereich = istWochenAnsicht()
+      ? `${wochenLabel(wochenOffset())} · nach Personen und Tagen`
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
     elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
     elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
@@ -2846,8 +2900,8 @@
       }, 1100);
     }
     if (state.nachPersonen) renderPeople();
-    else if (state.view === 'week') renderWeek();
-    else renderDay(state.view, state.view === 'today' ? 'heute' : 'morgen');
+    else if (istWochenAnsicht()) renderWeek();
+    else renderDay(state.view);
     aufklappbarkeitMarkieren();
   }
 
@@ -3058,9 +3112,9 @@
         state.view = tab.dataset.view;
         saveView();
         elements.tabs.forEach((other) => {
-          const active = other === tab;
+          const active = other.dataset.view === state.view;
           other.classList.toggle('is-active', active);
-          other.setAttribute('aria-selected', String(active));
+          other.setAttribute('aria-pressed', String(active));
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
         render();
@@ -3070,7 +3124,7 @@
     elements.tabs.forEach((tab) => {
       const active = tab.dataset.view === state.view;
       tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
+      tab.setAttribute('aria-pressed', String(active));
     });
 
     const personenModusAnzeigen = () => {
@@ -3333,6 +3387,7 @@
     if (viewAusUrl()) history.replaceState(null, '', location.pathname + location.hash);
     loadZoom();
     bindEvents();
+    tabBeschriften();
     syncEinstellungenAnpassen();
     if (location.hash === '#abgleich') {
       history.replaceState(null, '', location.pathname + location.search);

@@ -60,10 +60,17 @@
       <p id="filterTip" class="filter-tip">Name: Person ein-/ausblenden · „S“: Solo schalten · „Alle“ setzt zurück.</p>
     </section>
 
-    <nav class="tabs" role="tablist" aria-label="Ansicht wählen">
-      <button class="tab is-active" type="button" role="tab" data-view="today" aria-selected="true">Heute</button>
-      <button class="tab" type="button" role="tab" data-view="tomorrow" aria-selected="false">Morgen</button>
-      <button class="tab" type="button" role="tab" data-view="week" aria-selected="false">Woche</button>
+    <nav class="tabs" aria-label="Ansicht wählen">
+      <div class="tab-gruppe" role="group" aria-label="Tage">
+        <button class="tab is-active" type="button" data-view="yesterday" aria-pressed="false">Gestern</button>
+        <button class="tab" type="button" data-view="today" aria-pressed="true">Heute</button>
+        <button class="tab" type="button" data-view="tomorrow" aria-pressed="false">Morgen</button>
+      </div>
+      <div class="tab-gruppe" role="group" aria-label="Wochen">
+        <button class="tab" type="button" data-view="week-prev" aria-pressed="false">Letzte Woche</button>
+        <button class="tab" type="button" data-view="week" aria-pressed="false">Diese Woche</button>
+        <button class="tab" type="button" data-view="week-next" aria-pressed="false">Nächste Woche</button>
+      </div>
       <button id="personenToggle" class="personen-toggle" type="button" aria-pressed="false"
         title="Termine nach Personen ordnen">Nach Personen</button>
     </nav>
