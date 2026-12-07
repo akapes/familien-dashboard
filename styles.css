@@ -1,4 +1,5 @@
 :root {
+  --filter-sticky-top: 150px;
   color-scheme: dark;
   --bg: #0d1324;
   --bg-soft: #131b30;
@@ -42,22 +43,27 @@ button { font: inherit; }
   max-width: none;
   margin: 0 auto;
   padding: calc(14px + var(--safe-top)) 14px calc(28px + var(--safe-bottom));
+  overflow: visible;
 }
+
+main { min-width: 0; overflow: visible; }
+#content { overflow: visible; }
+.normal-ansicht, .week-list, .person-day, .people-list, .person-column { overflow: visible; }
 
 /* Kopfbereich */
 .app-header { padding: 10px 4px 18px; }
 
 .header-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.header-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.header-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
 
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 
 .brand-mark {
   display: grid;
   place-items: center;
-  flex: 0 0 44px;
-  height: 44px;
-  border-radius: 14px;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
   overflow: hidden;
   background: #0d1324;
   box-shadow: 0 8px 24px rgba(13, 19, 36, .5);
@@ -67,16 +73,35 @@ button { font: inherit; }
 .eyebrow {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: .16em;
   text-transform: uppercase;
 }
 
-h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; line-height: 1.15; }
+h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-height: 1.15; }
 
-.date-line { margin: 16px 0 2px; font-size: clamp(25px, 7vw, 34px); font-weight: 750; letter-spacing: -.035em; }
-.header-subline { margin: 0; color: var(--muted); font-size: 13px; }
+.header-actions-unter { margin-top: 10px; }
+
+.ablauf-log-text {
+  display: block;
+  width: 100%;
+  min-height: calc(1.35em * 3 + 14px);
+  max-height: calc(1.35em * 3 + 14px);
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(15, 21, 38, .72);
+  color: #c8d6ee;
+  font-size: 11px;
+  line-height: 1.35;
+  resize: none;
+  overflow: auto;
+}
+
+.date-line { margin: 14px 0 0; font-size: clamp(16px, 4.2vw, 28px); font-weight: 750; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; }
+.header-subline { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
 
 .install-btn, .refresh-btn {
   flex: 0 0 auto;
@@ -258,7 +283,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   min-width: 0;
   min-height: 42px;
   padding: 4px 6px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
@@ -266,12 +291,26 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   font-weight: 700;
   line-height: 1.15;
   cursor: pointer;
-  transition: background .16s ease, color .16s ease;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
   -webkit-tap-highlight-color: transparent;
 }
+/* Tab-Farben: Vergangenes = grau, Heute/Woche = grünlich, Zukunft = bläulich */
+.tab.tab-ton-vergangen { color: #9aa8c0; background: rgba(148, 163, 184, .08); }
+.tab.tab-ton-heute { color: #5fd6a8; background: rgba(95, 214, 168, .1); }
+.tab.tab-ton-zukunft { color: #7c9cff; background: rgba(124, 156, 255, .1); }
+
 .tab-unter { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; color: var(--muted-2); line-height: 1.2; }
-.tab.is-active .tab-unter { color: var(--muted); }
+.tab.is-active .tab-unter { color: inherit; opacity: .85; }
+
 .tab.is-active { background: var(--surface-2); color: var(--text); box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
+.tab.tab-ton-vergangen.is-active { border-color: rgba(148,163,184,.55); background: rgba(148,163,184,.2); color:#e8eaef; }
+.tab.tab-ton-heute.is-active { border-color: rgba(95,214,168,.6); background: rgba(95,214,168,.22); color:#d0fff5; }
+.tab.tab-ton-zukunft.is-active { border-color: rgba(124,156,255,.6); background: rgba(124,156,255,.22); color:#e8f1ff; }
+
+/* Hover für bessere Erkennbarkeit */
+.tab.tab-ton-vergangen:hover { background: rgba(148, 163, 184, .15); }
+.tab.tab-ton-heute:hover { background: rgba(95, 214, 168, .18); }
+.tab.tab-ton-zukunft:hover { background: rgba(124, 156, 255, .18); }
 .tab:active { transform: scale(.97); }
 
 .personen-toggle {
@@ -298,6 +337,10 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 @media (max-width: 520px) {
   .tab-gruppe { flex-basis: 100%; }
   .personen-toggle { flex: 1 1 100%; }
+  .header-aktion-row { flex-direction: column; gap: 10px; }
+  .ablauf-log { width: 100%; max-width: none; }
+  .header-subline { font-size: 11px; }
+  .date-line { font-size: clamp(17px, 4.5vw, 24px); }
 }
 
 .status-line { margin: 0 4px 10px; min-height: 18px; color: var(--muted); font-size: 12px; }
@@ -579,6 +622,112 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 .week-item.is-weg .week-title { color: var(--muted); }
 .event-card.is-weg .event-details,
 .week-item.is-weg .week-details { color: var(--muted-2); }
+
+/* Hin-/Rückfahrt visuell mit dem Termin verbinden – als zusammenhängende Einheit */
+.event-card.hat-fahrt-gruppe,
+.week-item.hat-fahrt-gruppe { position: relative; }
+
+/* Gemeinsamer Teal-Farbton für die Fahrt-Gruppe */
+:root {
+  --fahrt-teal: rgba(78, 197, 212, 1);
+  --fahrt-teal-weak: rgba(78, 197, 212, .18);
+  --fahrt-teal-med: rgba(78, 197, 212, .35);
+  --fahrt-teal-strong: rgba(78, 197, 212, .55);
+}
+
+/* Hinfahrt – oben abgerundet, unten offen zur Mitte */
+.event-card.ist-weg-hin,
+.week-item.ist-weg-hin {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-bottom: 0 !important;
+  border-bottom-color: var(--fahrt-teal-weak);
+  box-shadow: inset 3px 0 0 var(--fahrt-teal-med), inset 0 -1px 0 var(--fahrt-teal-weak);
+}
+.timeline-item:has(> .event-card.ist-weg-hin) { padding-bottom: 2px; }
+
+/* Termin (Mitte) – linker Balken, oben/unten offen */
+.event-card.ist-fahrt-mitte,
+.week-item.ist-fahrt-mitte {
+  border-left-color: var(--fahrt-teal-strong) !important;
+  border-left-width: 3px;
+  border-radius: 0 !important;
+  box-shadow: inset 3px 0 0 var(--fahrt-teal-med);
+}
+.timeline-item:has(> .event-card.ist-fahrt-mitte) { padding-top: 0; padding-bottom: 2px; }
+
+/* Rückfahrt – unten abgerundet, oben offen zur Mitte */
+.event-card.ist-weg-rueck,
+.week-item.ist-weg-rueck {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+  margin-top: 0 !important;
+  border-top-color: var(--fahrt-teal-weak);
+  box-shadow: inset 3px 0 0 var(--fahrt-teal-med), inset 0 1px 0 var(--fahrt-teal-weak);
+}
+.timeline-item:has(> .event-card.ist-weg-rueck) { padding-top: 0; }
+
+/* Alternative: Rückfahrt als einfache Rückfahrt (ohne Hinfahrt davor) */
+.event-card.ist-anreise-rueck,
+.week-item.ist-anreise-rueck {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  border-radius: 10px;
+  border-top-color: var(--fahrt-teal-weak);
+  border-bottom-color: var(--fahrt-teal-weak);
+  box-shadow: inset 3px 0 0 var(--fahrt-teal-med);
+}
+.timeline-item:has(> .event-card.ist-anreise-rueck) { padding-bottom: 2px; padding-top: 0; }
+
+/* Personen-/Wochen-Listen: direkte Geschwister ohne timeline-item-Wrapper */
+.person-column .week-item.ist-weg-hin,
+.week-day .week-item.ist-weg-hin {
+  margin-bottom: 0 !important;
+  border-bottom: 1px solid var(--fahrt-teal-weak);
+}
+.person-column .week-item.ist-weg-rueck,
+.week-day .week-item.ist-weg-rueck {
+  margin-top: 0 !important;
+  border-top: 1px solid var(--fahrt-teal-weak);
+}
+.person-column .week-item.ist-anreise-rueck,
+.week-day .week-item.ist-anreise-rueck {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  border-top: 1px solid var(--fahrt-teal-weak);
+  border-bottom: 1px solid var(--fahrt-teal-weak);
+}
+
+/* Linker Verbindungsbalken für alle Elemente einer Fahrt-Gruppe */
+.person-column .week-item.hat-fahrt-gruppe,
+.week-day .week-item.hat-fahrt-gruppe {
+  box-shadow: inset 3px 0 0 var(--fahrt-teal-med);
+}
+
+/* Nahtlose Verbindung: Hinfahrt → Termin → Rückfahrt */
+.person-column .week-item.ist-weg-hin + .week-item.ist-fahrt-mitte,
+.person-column .week-item.ist-fahrt-mitte + .week-item.ist-weg-rueck,
+.person-column .week-item.ist-weg-hin + .week-item.ist-anreise-rueck,
+.week-day .week-item.ist-weg-hin + .week-item.ist-fahrt-mitte,
+.week-day .week-item.ist-fahrt-mitte + .week-item.ist-weg-rueck,
+.week-day .week-item.ist-weg-hin + .week-item.ist-anreise-rueck {
+  margin-top: -1px;
+  padding-top: 4px;
+  border-top-color: var(--fahrt-teal-weak);
+}
+
+/* Zeitachsen-Ansicht (spalten-zeit): gleiche Logik */
+.spalten-zeit .week-item.ist-weg-hin { border-bottom: 1px solid var(--fahrt-teal-weak); }
+.spalten-zeit .week-item.ist-weg-rueck { border-top: 1px solid var(--fahrt-teal-weak); border-top-left-radius: 0; border-top-right-radius: 0; }
+.spalten-zeit .week-item.ist-fahrt-mitte { border-left-width: 3px; border-left-color: var(--fahrt-teal-strong) !important; border-radius: 0 !important; }
+.spalten-zeit .week-item.hat-fahrt-gruppe { box-shadow: inset 3px 0 0 var(--fahrt-teal-med); }
+.spalten-zeit .week-item.ist-weg-hin + .week-item.ist-fahrt-mitte,
+.spalten-zeit .week-item.ist-fahrt-mitte + .week-item.ist-weg-rueck,
+.spalten-zeit .week-item.ist-weg-hin + .week-item.ist-anreise-rueck { margin-top: -1px; padding-top: 4px; border-top-color: var(--fahrt-teal-weak); }
 /* Nur der Adressanteil ist unterstrichen und führt zur Karten-App-Auswahl. */
 .adress-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .adress-link:visited { color: inherit; }
@@ -709,17 +858,35 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 
 /* Personen-Spalten für breite Displays */
 .person-day + .person-day { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.person-day { overflow: visible; }
 .person-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
 .person-day-name { font-size: 15px; font-weight: 800; }
-.people-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; }
+.people-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; overflow: visible; }
 .person-column { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.person-column-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.person-column-head {
+  position: -webkit-sticky;
+  position: sticky;
+  top: var(--filter-sticky-top, 150px);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -12px -12px 9px;
+  padding: 12px 12px 8px;
+  background: rgba(27, 36, 57, .96);
+  border-bottom: 1px solid rgba(44, 58, 85, .7);
+  border-radius: 14px 14px 0 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
 .person-entry-date { margin-bottom: 2px; color: var(--muted-2); font-size: 10.5px; }
 
 /* Gemeinsame Zeitachse – im Hochformat breiter als der Bildschirm und verschiebbar */
 .normal-ansicht { display: none; }
 .zeitachse-wrap {
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: clip;
   touch-action: pan-y;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -729,6 +896,20 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
 }
 .zeitachse-wrap::-webkit-scrollbar { display: none; }
 .zeitachse-wrap.ist-pan { cursor: grabbing; }
+.zeitachse-block { overflow: visible; }
+.zeitachse-kopf-sticky {
+  position: -webkit-sticky;
+  position: sticky;
+  top: var(--filter-sticky-top, 150px);
+  z-index: 15;
+  background: rgba(15, 21, 38, .98);
+  padding: 4px 0 6px;
+  margin: 0 0 2px;
+  border-bottom: 1px solid rgba(44, 58, 85, .35);
+}
+.zeitachse-wrap-kopf { overflow-x: auto; overflow-y: hidden; }
+.zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
+.zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse {
   display: grid;
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
@@ -738,10 +919,9 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   width: calc(100% / var(--ui-zoom, 1));
   zoom: var(--ui-zoom, 1);
   min-width: calc(52px + var(--spalten) * 146px);
+  overflow: visible;
 }
-@media (orientation: landscape) and (min-width: 640px) {
-  .zeitachse { min-width: 0; }
-}
+.person-column { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: visible; }
 
 /* Spalten rutschen beim Umschalten von links nach rechts an ihren Platz.
    Die rechte Spalte ist am schnellsten, alle sind nach einer Sekunde da. */
@@ -769,7 +949,7 @@ h1 { margin: 0; font-size: clamp(20px, 5.4vw, 28px); letter-spacing: -.03em; lin
   padding: 5px 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: rgba(27, 36, 57, .96);
 }
 .ganztag-kopf {
   display: flex;

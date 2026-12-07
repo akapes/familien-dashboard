@@ -72,6 +72,7 @@
     refreshBtn: document.getElementById('refreshBtn'),
     syncLine: document.getElementById('syncLine'),
     toast: document.getElementById('toast'),
+    activityLog: document.getElementById('activityLog'),
     unlockPanel: document.getElementById('unlockPanel'),
     unlockForm: document.getElementById('unlockForm'),
     passwordInput: document.getElementById('passwordInput'),
@@ -128,7 +129,8 @@
     aktualisierungVeraltet: false,
     syncAufloesen: null,
     transitCache: { orte: {}, fahrten: {} },
-    transitLaeuft: false
+    transitLaeuft: false,
+    aktivitaet: []
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -550,17 +552,25 @@
     return kopie;
   }
 
+  function radDauerFuer(vonOrt, nachOrt) {
+    const schule = [vonOrt, nachOrt].find((ort) => ort && ort.typ === 'schule');
+    return Math.max(1, (schule && schule.dauer) || WEG_STANDARD_MINUTEN);
+  }
+
   function fahrtZwischen(von, nach, person, date) {
     const richtung = nach.ort.typ === 'zuhause' ? 'heim' : (von.ort.typ === 'zuhause' ? 'hin' : 'weiter');
     // Ein als Fahrradziel markierter Termin macht auch die Wege dorthin und
     // zurück zu festen Radfahrten.
     const radMarkiert = Boolean(von.item?.rad || nach.item?.rad);
-    const rad = radMarkiert ||
-      (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
+    const schulRoute = (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
       (von.ort.typ === 'schule' && nach.ort.typ === 'zuhause');
     const externWechsel = von.ort.typ === 'extern' && nach.ort.typ === 'extern';
     const heim = nach.ort.typ === 'zuhause';
     const abstand = nach.start - von.ende;
+    const radDauer = radDauerFuer(von.ort, nach.ort);
+    // Explizite Rad-Regeln bleiben bestehen. Für andere Wege wird ÖPNV
+    // angefragt und danach mit Rad/Fuß verglichen (schnelleres gewinnt).
+    const rad = radMarkiert || schulRoute;
     // Zwischen zwei auswärtigen Terminen mit nur wenigen Minuten ist kein
     // eigener Weg sinnvoll – dort wird nur der Ort gewechselt.
     if (!rad && !heim && abstand < 6) return null;
@@ -568,10 +578,7 @@
     const puffer = rad ? WEG_PUFFER_MINUTEN : (heim ? 0 : TRANSIT_PUFFER_MINUTEN);
     let dauer;
     if (rad) {
-      // Für Radwege zählt die konfigurierte Schulstrecke; sonst ein
-      // vorsichtiger Standardwert.
-      const schule = [von.ort, nach.ort].find((ort) => ort.typ === 'schule');
-      dauer = Math.max(1, (schule && schule.dauer) || WEG_STANDARD_MINUTEN);
+      dauer = radDauer;
     } else if (heim || abstand >= TRANSIT_STANDARD_MINUTEN + puffer) {
       dauer = TRANSIT_STANDARD_MINUTEN;
     } else {
@@ -837,8 +844,77 @@
     return eintrag.wert;
   }
 
+  function radFahrtItem(fahrt, dauer, label = 'zu Fuß / Rad') {
+    const start = Math.max(0, fahrt.fahrt.abMinute || minutenAusZeit(fahrt.startTime));
+    const ende = Math.min(1439, start + Math.max(1, Math.round(dauer)));
+    return {
+      ...fahrt,
+      verbindung: null,
+      startTime: zeitAusMinuten(start),
+      endTime: zeitAusMinuten(ende),
+      symbol: label.includes('Rad') ? '🚲' : '🚶',
+      title: (fahrt.title || '').replace(/^→ /, `${label.includes('Rad') ? '🚲' : '🚶'} `).replace(/^← /, `${label.includes('Rad') ? '🚲' : '🚶'} `),
+      details: `${label} · ca. ${Math.max(1, Math.round(dauer))} Min. · schneller als ÖPNV`,
+      hinweis: '',
+      verbindungFehler: false,
+      verbindungGrund: '',
+      verbindungOk: true,
+      fahrt: { ...fahrt.fahrt, modus: 'rad', abMinute: start, anMinute: ende, dauer: Math.max(1, Math.round(dauer)) }
+    };
+  }
+
+  function bekannteRadDauerFuerFahrt(fahrt) {
+    const adressen = [fahrt.fahrt?.vonAdresse, fahrt.fahrt?.nachAdresse].map(normalisierteAdresse);
+    for (const p of state.personen) {
+      const s = p.schule;
+      if (!s || !normalisierteAdresse(s.adresse)) continue;
+      const sa = normalisierteAdresse(s.adresse);
+      if (adressen.includes(sa) && adressen.some((a) => a && a !== sa)) return Number(s.dauer) || WEG_STANDARD_MINUTEN;
+    }
+    return null;
+  }
+
   function verbindungAnwenden(fahrt, verbindung) {
     if (!verbindung) return;
+    // Nur-Fuß: echte Zeiten/Dauer übernehmen.
+    if (verbindung.nurFuss) {
+      fahrt.verbindung = verbindung;
+      fahrt.startTime = verbindung.abZeit;
+      fahrt.endTime = verbindung.anZeit;
+      fahrt.symbol = '🚶';
+      fahrt.title = (fahrt.title || '').replace(/^→ /, '🚶 ').replace(/^← /, '🚶 ');
+      fahrt.details = verbindung.details;
+      fahrt.hinweis = '';
+      fahrt.verbindungFehler = false;
+      fahrt.verbindungGrund = '';
+      fahrt.verbindungOk = true;
+      fahrt.fahrt.modus = 'rad';
+      fahrt.fahrt.abMinute = verbindung.abMinute;
+      fahrt.fahrt.anMinute = verbindung.anMinute;
+      fahrt.fahrt.dauer = verbindung.dauer;
+      return;
+    }
+    // Bekannte Schul-/Radstrecke: schnelleres Verkehrsmittel wählen.
+    const radDauer = bekannteRadDauerFuerFahrt(fahrt);
+    if (radDauer && verbindung.dauer > radDauer) {
+      const start = verbindung.abMinute ?? (fahrt.fahrt.abMinute || minutenAusZeit(fahrt.startTime));
+      const ende = Math.min(1439, start + radDauer);
+      fahrt.verbindung = verbindung; // zur Info behalten
+      fahrt.startTime = zeitAusMinuten(start);
+      fahrt.endTime = zeitAusMinuten(ende);
+      fahrt.symbol = '🚲';
+      fahrt.title = (fahrt.title || '').replace(/^→ /, '🚲 ').replace(/^← /, '🚲 ');
+      fahrt.details = `mit dem Fahrrad · ca. ${radDauer} Min. · schneller als ÖPNV (${verbindung.dauer} Min.)`;
+      fahrt.hinweis = '';
+      fahrt.verbindungFehler = false;
+      fahrt.verbindungGrund = '';
+      fahrt.verbindungOk = true;
+      fahrt.fahrt.modus = 'rad';
+      fahrt.fahrt.abMinute = start;
+      fahrt.fahrt.anMinute = ende;
+      fahrt.fahrt.dauer = radDauer;
+      return;
+    }
     fahrt.verbindung = verbindung;
     fahrt.startTime = verbindung.abZeit;
     fahrt.endTime = verbindung.anZeit;
@@ -1446,6 +1522,17 @@
     try { localStorage.setItem(PERSONEN_KEY, state.nachPersonen ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
   }
 
+  function aktivitaet(message) {
+    const zeit = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const zeile = `${zeit}  ${message}`;
+    state.aktivitaet.push(zeile);
+    if (state.aktivitaet.length > 80) state.aktivitaet = state.aktivitaet.slice(-80);
+    if (elements.activityLog) {
+      elements.activityLog.value = state.aktivitaet.slice(-8).join('\n');
+      elements.activityLog.scrollTop = elements.activityLog.scrollHeight;
+    }
+  }
+
   function toast(message) {
     elements.toast.textContent = message;
     elements.toast.hidden = false;
@@ -1797,7 +1884,11 @@
     state.credentialVersucht = true;
     if (!navigator.credentials || !window.PasswordCredential) return '';
     try {
-      const credential = await navigator.credentials.get({ password: true, mediation: 'silent' });
+      // Manche Browser hängen hier; dann lieber die normale Abfrage zeigen.
+      const credential = await Promise.race([
+        navigator.credentials.get({ password: true, mediation: 'silent' }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+      ]);
       return credential && credential.password ? credential.password : '';
     } catch (_) {
       return '';
@@ -1811,17 +1902,22 @@
       return;
     }
     try {
-      await navigator.credentials.store(new PasswordCredential({
-        id: 'familien-dashboard',
-        name: 'Familien-Dashboard',
-        password: passwort
-      }));
+      // Auch Speichern darf die Oberfläche nicht blockieren.
+      await Promise.race([
+        navigator.credentials.store(new PasswordCredential({
+          id: 'familien-dashboard',
+          name: 'Familien-Dashboard',
+          password: passwort
+        })),
+        new Promise((resolve) => setTimeout(resolve, 1500))
+      ]);
     } catch (_) {
       toast('Passwort konnte nicht gespeichert werden.');
     }
   }
 
   async function verschluesselteDateien() {
+    aktivitaet('Verschlüsselte Daten werden geladen …');
     const antwort = await fetch(VERSCHLUESSELT_URL, { cache: 'no-cache' });
     if (!antwort.ok) return null;
     const paket = await antwort.json();
@@ -1829,6 +1925,7 @@
 
     while (true) {
       const passwort = state.passwort || await gespeichertesPasswort() || await passwortAbfrage();
+      if (passwort) aktivitaet('Passwort vorhanden – entschlüssele Daten …');
       if (!passwort) {
         elements.unlockPanel.hidden = true;
         return undefined;
@@ -1947,11 +2044,21 @@
 
   async function loadData(neuLaden = false) {
     try {
+      aktivitaet(neuLaden ? 'Aktualisiere Daten …' : 'Lade Daten …');
       state.warnings = [];
       state.quellenFehler = { mns: [], kalender: [] };
       state.quellenZeiten = { mns: '', kalender: [] };
       const dateien = await dateienLaden(neuLaden);
-      if (!dateien) return;
+      if (!dateien) {
+        if (!state.items.length) {
+          elements.statusLine.textContent = 'Gesperrt – bitte Passwort eingeben.';
+          elements.content.innerHTML = emptyState(
+            'Passwort nötig',
+            'Tippe auf „↻ Aktualisieren“ oder lade die Seite neu und gib dann das Dashboard-Passwort ein.'
+          );
+        }
+        return;
+      }
       const readable = (name) => dateien[name] !== null && dateien[name] !== undefined;
       const roh = (name) => dateien[name];
 
@@ -1960,6 +2067,7 @@
 
       let kalenderTermine = [];
       if (readable('kalender.json')) {
+        aktivitaet('Kalender: kalender.json wird gelesen …');
         const inhalt = roh('kalender.json');
         kalenderTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
         state.quellenZeiten.kalender.push(importZeit(inhalt.meta));
@@ -1970,6 +2078,7 @@
       }
 
       if (readable('schulkalender.json')) {
+        aktivitaet('Kalender: schulkalender.json wird gelesen …');
         const inhalt = roh('schulkalender.json');
         kalenderTermine = kalenderTermine.concat(
           normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : [])
@@ -1984,6 +2093,7 @@
           hinweis('kalender', `${kalenderName(datei)}: Datei nicht verfügbar – Termine fehlen.`);
           continue;
         }
+        aktivitaet(`Kalender: ${datei} wird gelesen …`);
         const inhalt = roh(datei);
         kalenderTermine = kalenderTermine.concat(
           normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : [])
@@ -1995,6 +2105,7 @@
 
       let mnsproTermine = [];
       if (readable('mnspro.json')) {
+        aktivitaet('MNSpro: mnspro.json wird gelesen …');
         const inhalt = roh('mnspro.json');
         mnsproTermine = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
         state.quellenZeiten.mns = importZeit(inhalt.meta);
@@ -2017,6 +2128,7 @@
 
       let vertretungen = [];
       if (readable('vertretungen.json')) {
+        aktivitaet('Vertretungsplan: vertretungen.json wird gelesen …');
         const inhalt = roh('vertretungen.json');
         vertretungen = normalizeItems(Array.isArray(inhalt.entries) ? inhalt.entries : []);
         (Array.isArray(inhalt.meta?.warnungen) ? inhalt.meta.warnungen : [])
@@ -2050,6 +2162,8 @@
       if (!state.active.length) state.active = state.personen.map((person) => person.name);
       state.soloed = state.soloed.filter((name) => state.personen.some((person) => person.name === name));
       renderFilter();
+      filterStickyBeobachten();
+      filterStickyOffsetAktualisieren();
 
       const alleTermine = standardAdresseErfgaenzen(eintraegeZusammenfuehren(
         termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
@@ -2062,6 +2176,7 @@
         : '';
       elements.syncLine.textContent = `${state.items.length} Termine geladen${datumZusatz} · offline verfügbar`;
       render();
+      aktivitaet(`Fertig: ${state.items.length} Einträge angezeigt.`);
       transitFahrtenAktualisieren();
     } catch (error) {
       console.error('Dashboard-Daten konnten nicht geladen werden:', error);
@@ -2117,12 +2232,55 @@
     elements.filterToggle.setAttribute('aria-expanded', String(!state.filterCollapsed));
     elements.filterToggle.setAttribute('aria-label', state.filterCollapsed ? 'Filter wiederherstellen' : 'Filter minimieren');
     elements.filterToggle.title = state.filterCollapsed ? 'Filter wiederherstellen' : 'Filter minimieren';
+    filterStickyOffsetAktualisieren();
+  }
+
+  function filterStickyOffsetAktualisieren() {
+    const panel = elements.filterPanel;
+    if (!panel) return;
+    // Der Filter klebt oben (top:0). Seine Höhe bestimmt, wo die
+    // Spalten-/Personenköpfe darunter kleben dürfen.
+    const hoehe = Math.ceil(panel.getBoundingClientRect().height || panel.offsetHeight || 0);
+    if (hoehe < 20) return;
+    const top = hoehe + 8;
+    document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
+  }
+
+  function filterStickyBeobachten() {
+    const panel = elements.filterPanel;
+    if (!panel || state.filterObserver) return;
+    if (typeof ResizeObserver === 'undefined') return;
+    state.filterObserver = new ResizeObserver(() => filterStickyOffsetAktualisieren());
+    state.filterObserver.observe(panel);
+  }
+
+  function zeitachsenScrollSyncInit() {
+    elements.content.querySelectorAll('.zeitachse-block').forEach((block) => {
+      const wraps = Array.from(block.querySelectorAll('.zeitachse-wrap'));
+      if (wraps.length < 2) return;
+      wraps.forEach((wrap) => {
+        if (wrap.dataset.syncBound === '1') return;
+        wrap.dataset.syncBound = '1';
+        wrap.addEventListener('scroll', () => {
+          if (wrap.dataset.syncing === '1') return;
+          const left = wrap.scrollLeft;
+          wraps.forEach((other) => {
+            if (other === wrap) return;
+            if (other.scrollLeft === left) return;
+            other.dataset.syncing = '1';
+            other.scrollLeft = left;
+            other.dataset.syncing = '0';
+          });
+        }, { passive: true });
+      });
+    });
   }
 
   function toggleFilterCollapse() {
     state.filterCollapsed = !state.filterCollapsed;
     try { localStorage.setItem(FILTER_COLLAPSED_KEY, state.filterCollapsed ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
     renderFilter();
+    filterStickyOffsetAktualisieren();
   }
 
   function handleFilterAction(event) {
@@ -2346,22 +2504,94 @@
     return `<p class="${klasse}">${textMitAdressLinks(item.hinweis)}${knopf}</p>`;
   }
 
-  function eventCard(item) {
+  function wegRichtung(item) {
+    const r = item && item.fahrt && item.fahrt.richtung;
+    if (r === 'hin' || r === 'rueck') return r;
+    const t = String(item && item.title || '');
+    if (/^→/.test(t)) return 'hin';
+    if (/^←/.test(t)) return 'rueck';
+    return '';
+  }
+
+  function istHinfahrt(item) { return item && item.source === 'weg' && wegRichtung(item) === 'hin'; }
+  function istRueckfahrt(item) { return item && item.source === 'weg' && wegRichtung(item) === 'rueck'; }
+
+  function verbindungenInfos(items) {
+    const infos = items.map(() => ({ rolle: '', gruppe: '', hin: false, rueck: false }));
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!istHinfahrt(item)) continue;
+      let terminIndex = -1;
+      for (let j = index + 1; j < items.length; j += 1) {
+        const kandidat = items[j];
+        if (istRueckfahrt(kandidat)) continue;
+        if (kandidat.source === 'weg') break;
+        if (istGanztag(kandidat)) continue;
+        terminIndex = j;
+        break;
+      }
+      if (terminIndex < 0) continue;
+      const gruppe = String(item.id || `fahrt-${index}`);
+      infos[index] = { rolle: 'hin', gruppe, hin: true, rueck: false };
+      infos[terminIndex].gruppe = infos[terminIndex].gruppe || gruppe;
+      infos[terminIndex].hin = true;
+      // zugehörige Rückfahrt suchen
+      for (let k = terminIndex + 1; k < items.length; k += 1) {
+        const kandidat = items[k];
+        if (istHinfahrt(kandidat)) break;
+        if (kandidat.source === 'weg' && !istRueckfahrt(kandidat)) break;
+        if (istGanztag(kandidat)) continue;
+        if (istRueckfahrt(kandidat)) {
+          infos[k] = { rolle: 'rueck', gruppe, hin: false, rueck: true };
+          infos[terminIndex].rueck = true;
+          infos[terminIndex].gruppe = gruppe;
+        }
+        break;
+      }
+    }
+    // Rückfahrten ohne erkannte Hinfahrt trotzdem an Termin binden
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!istRueckfahrt(item) || infos[index].gruppe) continue;
+      for (let i = index - 1; i >= 0; i -= 1) {
+        const kandidat = items[i];
+        if (istHinfahrt(kandidat)) continue;
+        if (kandidat.source === 'weg') break;
+        if (istGanztag(kandidat)) continue;
+        const gruppe = String(kandidat.id || `fahrt-r-${index}`);
+        infos[index] = { rolle: 'rueck', gruppe, hin: false, rueck: true };
+        infos[i].gruppe = infos[i].gruppe || gruppe;
+        infos[i].rueck = true;
+        break;
+      }
+    }
+    return infos;
+  }
+
+  function eventCard(item, verbindung = {}) {
     const meta = SOURCES[item.source] || SOURCES.calendar;
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
+    const hin = istHinfahrt(item);
+    const rueck = istRueckfahrt(item);
+    const mitte = verbindung.gruppe && item.source !== 'weg';
     const classes = [
       'event-card',
       item.isSubstitution ? 'is-substitution' : '',
       cancelled ? 'is-cancelled' : '',
       item.isInactive ? 'is-inactive' : '',
       item.source === 'weg' ? 'is-weg' : '',
+      hin ? 'ist-weg-hin' : '',
+      rueck ? 'ist-weg-rueck' : '',
+      mitte ? 'ist-fahrt-mitte' : '',
+      verbindung.gruppe ? 'hat-fahrt-gruppe' : '',
       verbindungKlasse(item),
       istBeendet(item) ? 'is-vergangen' : '',
       badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
+    const gruppeAttr = verbindung.gruppe ? ` data-fahrt-gruppe="${escapeHtml(verbindung.gruppe)}" data-fahrt-rolle="${escapeHtml(verbindung.rolle || '')}"` : (hin ? ` data-fahrt-anker="${escapeHtml(item.id)}" data-fahrt-rolle="hin"` : '');
 
-    return `<article class="${classes}"${endeDaten(item)} style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
+    return `<article class="${classes}"${endeDaten(item)}${gruppeAttr} style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
@@ -2402,13 +2632,17 @@
     const einfgPosition = ersteGanztagPosition >= 0 ? ersteGanztagPosition : 0;
     const jetzt = new Date();
     const jetztIndex = mitJetzt ? jetztEinfuegeIndex(items, jetzt) : -1;
-    const inhalt = items.map((item, index) => `
+    const verbindungen = verbindungenInfos(items);
+    const inhalt = items.map((item, index) => {
+      const verbindung = verbindungen[index] || { rolle: '', gruppe: '' };
+      return `
       ${index === einfgPosition ? pdfHtml : ''}
       ${index === jetztIndex ? jetztTrennerHtml(jetzt) : ''}
       <div class="timeline-item" data-termin-ende="${endMinute(item)}"${istGanztag(item) ? ' data-ganztag="1"' : ''}>
         <div class="time-col">${zeitSpanneHtml(item)}</div>
-        ${eventCard(item)}
-      </div>`).join('');
+        ${eventCard(item, verbindung)}
+      </div>`;
+    }).join('');
     return `<div class="timeline">${inhalt}${jetztIndex === items.length ? jetztTrennerHtml(jetzt) : ''}</div>`;
   }
 
@@ -2595,7 +2829,7 @@
     }));
   }
 
-  function zeitKarte(item, zusatz, position, startMinute, gradient) {
+  function zeitKarte(item, zusatz, position, startMinute, gradient, verbindung = {}) {
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
     const start = minutenAusZeit(item.startTime);
@@ -2606,7 +2840,11 @@
       : ende;
     const hoehe = Math.max(MIN_KARTEN_HOEHE, (sichtbis - start) * PX_PRO_MINUTE);
     const stil = `--person-gradient:${gradient};top:${top}px;height:${hoehe}px;z-index:${position.index + 1};left:2px;width:calc(100% - 4px)`;
-    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="${stil}">
+    const hin = istHinfahrt(item);
+    const rueck = istRueckfahrt(item);
+    const mitte = verbindung.gruppe && item.source !== 'weg';
+    const gruppeAttr = verbindung.gruppe ? ` data-fahrt-gruppe="${escapeHtml(verbindung.gruppe)}" data-fahrt-rolle="${escapeHtml(verbindung.rolle || '')}"` : (hin ? ` data-fahrt-anker="${escapeHtml(item.id)}" data-fahrt-rolle="hin"` : '');
+    return `<div class="week-item zeit-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${hin ? ' ist-weg-hin' : ''}${rueck ? ' ist-weg-rueck' : ''}${mitte ? ' ist-fahrt-mitte' : ''}${verbindung.gruppe ? ' hat-fahrt-gruppe' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)}${gruppeAttr} role="button" tabindex="0" aria-expanded="false" style="${stil}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
       ${zeitSpanneHtml(item)}
       <div>${zusatz}</div>
@@ -2670,13 +2908,18 @@
          ${vorbereitet.map((spalte) => `<div class="ganztag-zelle" style="--spalte:${spalte.index}">${spalte.ganztag}</div>`).join('')}`
       : '';
 
-    return `<div class="zeitachse-wrap"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
-      <div class="skala-kopf" aria-hidden="true"></div>
-      ${vorbereitet.map((spalte) => `<div class="spalten-kopf" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('')}
-      ${pdfZeile}
-      ${ganztagZeile}
-      ${achse}
-    </div></div>`;
+    const kopfHtml = vorbereitet.map((spalte) => `<div class="spalten-kopf" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('');
+    return `<div class="zeitachse-block">
+      <div class="zeitachse-kopf-sticky"><div class="zeitachse-wrap zeitachse-wrap-kopf"><div class="zeitachse zeitachse-kopf-zeile" style="--spalten:${spalten.length}">
+        <div class="skala-kopf" aria-hidden="true"></div>
+        ${kopfHtml}
+      </div></div></div>
+      <div class="zeitachse-wrap zeitachse-wrap-body"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
+        ${pdfZeile}
+        ${ganztagZeile}
+        ${achse}
+      </div></div>
+    </div>`;
   }
 
   function wochenLabel(offset) {
@@ -2686,7 +2929,20 @@
   }
 
   function tabBeschriften() {
-    const basis = startOfWeek(new Date());
+    const heute = new Date();
+    const basis = startOfWeek(heute);
+    [
+      ['yesterday', 'Gestern', addDays(heute, -1)],
+      ['today', 'Heute', heute],
+      ['tomorrow', 'Morgen', addDays(heute, 1)]
+    ].forEach(([view, name, tag]) => {
+      const button = elements.tabs.find((tab) => tab.dataset.view === view);
+      if (!button) return;
+      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">${formatShortDate(tag)}</span>`;
+      button.title = `${name}: ${formatLongDate(tag)}`;
+      button.setAttribute('aria-label', `${name}, ${formatLongDate(tag)}`);
+    });
+
     [
       ['week-prev', 'Letzte Woche', -1],
       ['week', 'Diese Woche', 0],
@@ -2697,8 +2953,8 @@
       const kw = kalenderwoche(montag);
       const button = elements.tabs.find((tab) => tab.dataset.view === view);
       if (!button) return;
-      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">KW ${kw} · ${formatShortDate(montag)}–${formatShortDate(sonntag)}</span>`;
-      button.title = `${name}: ${formatShortDate(montag)}–${formatShortDate(sonntag)} (KW ${kw})`;
+      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">KW ${kw}</span>`;
+      button.title = `${name}: KW ${kw} (${formatShortDate(montag)}–${formatShortDate(sonntag)})`;
       button.setAttribute('aria-label', `${name}, Kalenderwoche ${kw}, ${formatShortDate(montag)} bis ${formatShortDate(sonntag)}`);
     });
   }
@@ -2732,10 +2988,15 @@
           <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
         <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>
       </div>
-      ${tag.items.length ? tag.items.map((item) => {
+      ${tag.items.length ? (() => { const verbindungen = verbindungenInfos(tag.items); return tag.items.map((item, index) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient(item)}">
+        const verbindung = verbindungen[index] || { rolle: '', gruppe: '' };
+        const hin = istHinfahrt(item);
+        const rueck = istRueckfahrt(item);
+        const mitte = verbindung.gruppe && item.source !== 'weg';
+        const gruppeAttr = verbindung.gruppe ? ` data-fahrt-gruppe="${escapeHtml(verbindung.gruppe)}" data-fahrt-rolle="${escapeHtml(verbindung.rolle || '')}"` : (hin ? ` data-fahrt-anker="${escapeHtml(item.id)}" data-fahrt-rolle="hin"` : '');
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${hin ? ' ist-weg-hin' : ''}${rueck ? ' ist-weg-rueck' : ''}${mitte ? ' ist-fahrt-mitte' : ''}${verbindung.gruppe ? ' hat-fahrt-gruppe' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)}${gruppeAttr} style="--person-gradient:${personenGradient(item)}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div><div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
@@ -2745,7 +3006,7 @@
             ${verbindungHinweisHtml(item, 'week-details')}
           </div>
         </div>`;
-      }).join('') : '<p class="week-empty">Keine Termine</p>'}
+      }).join(''); })() : '<p class="week-empty">Keine Termine</p>'}
     </section>`);
 
     const zeitSpalten = tage.map((tag) => ({
@@ -2754,7 +3015,10 @@
         <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
         <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>`,
       items: tag.items,
-      karte: (item, position, start) => zeitKarte(
+      karte: (item, position, start) => {
+        const verbindungen = verbindungenInfos(tag.items);
+        const verbindung = verbindungen[tag.items.indexOf(item)] || { rolle: '', gruppe: '' };
+        return zeitKarte(
         item,
         `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
          <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
@@ -2763,8 +3027,9 @@
          ${verbindungHinweisHtml(item, 'week-details')}`,
         position,
         start,
-        personenGradient(item)
-      ),
+        personenGradient(item),
+        verbindung
+      ); },
       ganztag: (item) => ganztagKarte(item, personenGradient(item))
     }));
 
@@ -2818,10 +3083,16 @@
         .sort((a, b) => a.startTime.localeCompare(b.startTime))
     }));
 
+    // x = ausstehend ohne Ganztag, y = ausstehend inkl. Ganztag, z = alle
+    const zaehle = (items) => {
+      const ausstehend = items.filter((item) => !istGanztag(item) && !istBeendet(item)).length;
+      const ausstehendMitGanztag = items.filter((item) => istGanztag(item) || !istBeendet(item)).length;
+      return `${ausstehend} (${ausstehendMitGanztag})/${items.length}`;
+    };
     const kopf = `<div class="person-day-head">
       <div><span class="person-day-name">${tag.titel}</span>
         ${tag.hinweis ? `<span class="week-day-count">${tag.hinweis}</span>` : ''}</div>
-      <span class="week-day-count">${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
+      <span class="week-day-count">${zaehle(tag.items)} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
     const pdfZeile = pdfStatusHtml(tag.key, tag.date) + mnsStatusHtml(tag.key, tag.date);
 
@@ -2832,12 +3103,17 @@
     const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
       <div class="person-column-head">
         ${personChip(person)}
-        <span class="week-day-count">${items.length} ${items.length === 1 ? 'Termin' : 'Termine'}</span>
+        <span class="week-day-count">${zaehle(items)} ${items.length === 1 ? 'Termin' : 'Termine'}</span>
       </div>
-      ${items.length ? items.map((item) => {
+      ${items.length ? (() => { const verbindungen = verbindungenInfos(items); return items.map((item, index) => {
         const cancelled = isCancelled(item);
         const badges = statusBadges(item);
-        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${personenGradient({ personen: [person] })}">
+        const verbindung = verbindungen[index] || { rolle: '', gruppe: '' };
+        const hin = istHinfahrt(item);
+        const rueck = istRueckfahrt(item);
+        const mitte = verbindung.gruppe && item.source !== 'weg';
+        const gruppeAttr = verbindung.gruppe ? ` data-fahrt-gruppe="${escapeHtml(verbindung.gruppe)}" data-fahrt-rolle="${escapeHtml(verbindung.rolle || '')}"` : (hin ? ` data-fahrt-anker="${escapeHtml(item.id)}" data-fahrt-rolle="hin"` : '');
+        return `<div class="week-item${item.isSubstitution ? ' is-substitution' : ''}${cancelled ? ' is-cancelled' : ''}${item.isInactive ? ' is-inactive' : ''}${item.source === 'weg' ? ' is-weg' : ''}${hin ? ' ist-weg-hin' : ''}${rueck ? ' ist-weg-rueck' : ''}${mitte ? ' ist-fahrt-mitte' : ''}${verbindung.gruppe ? ' hat-fahrt-gruppe' : ''} ${verbindungKlasse(item)}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)}${gruppeAttr} style="--person-gradient:${personenGradient({ personen: [person] })}">
           ${badges ? `<div class="status-badges">${badges}</div>` : ''}
           ${zeitSpanneHtml(item)}
           <div>
@@ -2848,24 +3124,28 @@
             ${verbindungHinweisHtml(item, 'week-details')}
           </div>
         </div>`;
-      }).join('') : '<p class="week-empty">Keine Termine</p>'}
+      }).join(''); })() : '<p class="week-empty">Keine Termine</p>'}
     </section>`).join('');
 
     const zeitSpalten = spalten.map(({ person, items }) => ({
       heute: tag.isToday,
-      kopf: `${personChip(person)}<span class="week-day-count">${items.length} ${items.length === 1 ? 'Termin' : 'Termine'}</span>`,
+      kopf: `${personChip(person)}<span class="week-day-count">${zaehle(items)} ${items.length === 1 ? 'Termin' : 'Termine'}</span>`,
       items,
-      karte: (item, position, start) => zeitKarte(
+      karte: (item, position, start) => {
+        const verbindungen = verbindungenInfos(items);
+        const verbindung = verbindungen[items.indexOf(item)] || { rolle: '', gruppe: '' };
+        return zeitKarte(
         item,
         `<div class="week-title${aenderungZuFeld(item, 'Fach') ? ' week-title-diff' : ''}">${fachTitelHtml(item)}</div>
-         <div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>
+         <div class="event-meta">${sourceBadges(item)}</div>
          ${detailsHtml(item, 'week-details')}
          ${raumZeile(item, 'week-details')}
          ${verbindungHinweisHtml(item, 'week-details')}`,
         position,
         start,
-        personenGradient({ personen: [person] })
-      ),
+        personenGradient({ personen: [person] }),
+        verbindung
+      ); },
       ganztag: (item) => ganztagKarte(item, personenGradient({ personen: [person] }))
     }));
 
@@ -2903,6 +3183,9 @@
     else if (istWochenAnsicht()) renderWeek();
     else renderDay(state.view);
     aufklappbarkeitMarkieren();
+    filterStickyOffsetAktualisieren();
+    zeitachsenScrollSyncInit();
+    requestAnimationFrame(() => filterStickyOffsetAktualisieren());
   }
 
   /* ---------- Initialisierung ---------- */
@@ -3014,7 +3297,14 @@
     }
     if (event.cancelable) event.preventDefault();
     if (Math.abs(differenz) > 3) pan.bewegt = true;
-    pan.wrap.scrollLeft = pan.scroll - differenz;
+    const left = pan.scroll - differenz;
+    pan.wrap.scrollLeft = left;
+    const block = pan.wrap.closest?.('.zeitachse-block');
+    if (block) {
+      block.querySelectorAll('.zeitachse-wrap').forEach((other) => {
+        if (other !== pan.wrap) other.scrollLeft = left;
+      });
+    }
   }
 
   function panAufheben(event) {
@@ -3104,6 +3394,11 @@
     window.addEventListener('pointermove', zeigerBewegen, { passive: false });
     window.addEventListener('pointerup', zeigerEntfernen);
     window.addEventListener('pointercancel', zeigerEntfernen);
+    window.addEventListener('resize', () => {
+      clearTimeout(state.stickyTimer);
+      state.stickyTimer = setTimeout(filterStickyOffsetAktualisieren, 80);
+    });
+    window.addEventListener('scroll', () => filterStickyOffsetAktualisieren(), { passive: true });
     elements.filterBar.addEventListener('click', handleFilterAction);
     elements.filterToggle.addEventListener('click', toggleFilterCollapse);
 
@@ -3151,6 +3446,12 @@
       elements.installBtn.hidden = true;
     });
 
+    // Nach dem vollständigen Laden (Schriften/Icons) kann der Filter eine
+    // andere Höhe haben – dann den Klebe-Abstand neu bestimmen.
+    window.addEventListener('load', filterStickyOffsetAktualisieren);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', filterStickyOffsetAktualisieren);
+    }
     if (elements.refreshBtn) elements.refreshBtn.addEventListener('click', aktualisieren);
     if (elements.syncSettingsBtn) elements.syncSettingsBtn.addEventListener('click', () => syncAbfrage());
     if (elements.syncSave) elements.syncSave.addEventListener('click', syncSpeichern);
@@ -3311,13 +3612,16 @@
       // Lokaler Server (Entwicklung): Kalender, MNSpro und PDF direkt neu einlesen.
       // Nacheinander, damit nicht zwei Verschlüsselungsläufe gleichzeitig schreiben.
       if (!statischeSeite()) {
+        aktivitaet('Lokal: Kalender/MNSpro werden neu eingelesen …');
         const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
           method: 'POST', cache: 'no-cache'
         }).catch(() => null);
+        aktivitaet('Lokal: Vertretungs-PDF wird geholt/verarbeitet …');
         const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
           method: 'POST', cache: 'no-cache'
         }).catch(() => null);
         if (kalenderAntwort?.ok || pdfAntwort?.ok) {
+          aktivitaet(`Lokal: Daten neu eingelesen${kalenderAntwort?.ok ? ' (Kalender/MNSpro)' : ''}${pdfAntwort?.ok ? ' (PDF)' : ''}.`);
           await loadData(true);
           toast('Kalender, MNSpro und Vertretungs-PDF neu eingelesen.');
           return;
@@ -3349,19 +3653,24 @@
 
       const vorher = await veroeffentlichterStand();
       button.textContent = 'Starte Abgleich …';
+      aktivitaet('Abgleich wird gestartet (Kalender/MNSpro/PDF) …');
       if (!(await syncStarten(ziel))) {
         toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
         return;
       }
       localStorage.setItem(SYNC_START_KEY, String(Date.now()));
       button.textContent = 'Warte auf Daten …';
+      aktivitaet('Abgleich läuft – warte auf neue veröffentlichte Daten …');
       if (await aufNeuenStandWarten(vorher, button, beschriftung)) {
+        aktivitaet('Neue Daten erkannt – lade Ansicht neu …');
         await loadData(true);
         toast('Neue Daten geladen.');
       } else {
+        aktivitaet('Abgleich gestartet (noch keine neuen Daten erkannt).');
         toast('Abgleich gestartet – neue Daten erscheinen in etwa 1–2 Minuten.');
       }
     } catch (error) {
+      aktivitaet('Aktualisierung fehlgeschlagen.');
       toast('Aktualisierung nicht möglich.');
     } finally {
       button.disabled = false;
@@ -3373,7 +3682,9 @@
     if (statischeSeite()) return;
     // Erst Kalender/MNSpro, dann PDF – so schreiben nicht zwei Läufe gleichzeitig
     // die verschlüsselte Datei. Die Skripte beachten ihre eigenen Mindestpausen.
+    aktivitaet('Hintergrund: prüfe Kalender/MNSpro …');
     await fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null);
+    aktivitaet('Hintergrund: prüfe Vertretungs-PDF …');
     await fetch('./api/refresh-pdf', { method: 'POST', cache: 'no-cache' }).catch(() => null);
     if (state.dateien) await loadData(true);
   }
@@ -3404,6 +3715,7 @@
       if (key !== state.todayKey) {
         state.todayKey = key;
         elements.dateLine.textContent = formatLongDate(new Date());
+        tabBeschriften();
         render();
       } else {
         jetztAktualisieren();

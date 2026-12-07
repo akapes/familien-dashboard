@@ -14,39 +14,40 @@
 <body>
   <div class="app">
     <header class="app-header">
-      <div class="header-top">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 512 512" focusable="false" aria-hidden="true">
-              <defs>
-                <linearGradient id="mark-bg" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#1b294d"/><stop offset="1" stop-color="#0b1120"/>
-                </linearGradient>
-                <clipPath id="mark-blatt"><rect x="112" y="128" width="288" height="296" rx="40"/></clipPath>
-              </defs>
-              <rect width="512" height="512" fill="url(#mark-bg)"/>
-              <rect x="186" y="100" width="24" height="56" rx="12" fill="#cfe0ff"/>
-              <rect x="302" y="100" width="24" height="56" rx="12" fill="#cfe0ff"/>
-              <rect x="112" y="128" width="288" height="296" rx="40" fill="#eef3ff"/>
-              <g clip-path="url(#mark-blatt)"><rect x="112" y="128" width="288" height="84" fill="#6ea8ff"/></g>
-              <rect x="150" y="248" width="146" height="30" rx="15" fill="#6ea8ff"/>
-              <rect x="150" y="300" width="188" height="30" rx="15" fill="#35d0a5"/>
-              <rect x="150" y="352" width="118" height="30" rx="15" fill="#f5b942"/>
-            </svg>
-          </span>
-          <div>
-            <p class="eyebrow">Unser</p>
-            <h1>Familien-Dashboard</h1>
-          </div>
-        </div>
-        <div class="header-actions">
-          <button id="refreshBtn" class="refresh-btn" type="button" title="Kalender und Vertretungen jetzt abrufen">↻ Aktualisieren</button>
-          <button id="syncSettingsBtn" class="sync-settings-btn" type="button" title="Abgleich-Adresse" aria-label="Abgleich-Adresse" hidden>⚙</button>
-          <button id="installBtn" class="install-btn" type="button" hidden>Installieren</button>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 512 512" focusable="false" aria-hidden="true">
+            <defs>
+              <linearGradient id="mark-bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#1b294d"/><stop offset="1" stop-color="#0b1120"/>
+              </linearGradient>
+              <clipPath id="mark-blatt"><rect x="112" y="128" width="288" height="296" rx="40"/></clipPath>
+            </defs>
+            <rect width="512" height="512" fill="url(#mark-bg)"/>
+            <rect x="186" y="100" width="24" height="56" rx="12" fill="#cfe0ff"/>
+            <rect x="302" y="100" width="24" height="56" rx="12" fill="#cfe0ff"/>
+            <rect x="112" y="128" width="288" height="296" rx="40" fill="#eef3ff"/>
+            <g clip-path="url(#mark-blatt)"><rect x="112" y="128" width="288" height="84" fill="#6ea8ff"/></g>
+            <rect x="150" y="248" width="146" height="30" rx="15" fill="#6ea8ff"/>
+            <rect x="150" y="300" width="188" height="30" rx="15" fill="#35d0a5"/>
+            <rect x="150" y="352" width="118" height="30" rx="15" fill="#f5b942"/>
+          </svg>
+        </span>
+        <div>
+          <p class="eyebrow">Unser</p>
+          <h1>Familien-Dashboard</h1>
+          <p class="header-subline">Stundenplan · Kalender · PDF-Notizen · Vertretungen</p>
         </div>
       </div>
+
+      <div class="header-actions header-actions-unter">
+        <button id="refreshBtn" class="refresh-btn" type="button" title="Kalender und Vertretungen jetzt abrufen">↻ Aktualisieren</button>
+        <button id="syncSettingsBtn" class="sync-settings-btn" type="button" title="Abgleich-Adresse" aria-label="Abgleich-Adresse" hidden>⚙</button>
+        <button id="installBtn" class="install-btn" type="button" hidden>Installieren</button>
+      </div>
+      <textarea id="activityLog" class="ablauf-log-text" rows="3" readonly aria-live="polite" aria-label="Aktivitätsprotokoll">Bereit.</textarea>
+
       <p id="dateLine" class="date-line" aria-live="polite"></p>
-      <p class="header-subline">Stundenplan · Kalender · PDF-Notizen · Vertretungen</p>
     </header>
 
     <section id="filterPanel" class="filter-panel" aria-label="Personenfilter">
@@ -62,14 +63,14 @@
 
     <nav class="tabs" aria-label="Ansicht wählen">
       <div class="tab-gruppe" role="group" aria-label="Tage">
-        <button class="tab is-active" type="button" data-view="yesterday" aria-pressed="false">Gestern</button>
-        <button class="tab" type="button" data-view="today" aria-pressed="true">Heute</button>
-        <button class="tab" type="button" data-view="tomorrow" aria-pressed="false">Morgen</button>
+        <button class="tab tab-ton-vergangen is-active" type="button" data-view="yesterday" aria-pressed="false">Gestern</button>
+        <button class="tab tab-ton-heute" type="button" data-view="today" aria-pressed="true">Heute</button>
+        <button class="tab tab-ton-zukunft" type="button" data-view="tomorrow" aria-pressed="false">Morgen</button>
       </div>
       <div class="tab-gruppe" role="group" aria-label="Wochen">
-        <button class="tab" type="button" data-view="week-prev" aria-pressed="false">Letzte Woche</button>
-        <button class="tab" type="button" data-view="week" aria-pressed="false">Diese Woche</button>
-        <button class="tab" type="button" data-view="week-next" aria-pressed="false">Nächste Woche</button>
+        <button class="tab tab-ton-vergangen" type="button" data-view="week-prev" aria-pressed="false">Letzte Woche</button>
+        <button class="tab tab-ton-heute" type="button" data-view="week" aria-pressed="false">Diese Woche</button>
+        <button class="tab tab-ton-zukunft" type="button" data-view="week-next" aria-pressed="false">Nächste Woche</button>
       </div>
       <button id="personenToggle" class="personen-toggle" type="button" aria-pressed="false"
         title="Termine nach Personen ordnen">Nach Personen</button>
