@@ -51,6 +51,9 @@
   };
   const SCHULSTUNDEN_QUELLEN = ['timetable', 'mnspro', 'substitution'];
 
+  const ANSICHTEN = ['yesterday', 'today', 'tomorrow', 'week-prev', 'week', 'week-next'];
+  const TAGE_OFFSET = { yesterday: -1, today: 0, tomorrow: 1 };
+
   const elements = {
     filterPanel: document.getElementById('filterPanel'),
     filterBar: document.getElementById('filterBar'),
@@ -1362,9 +1365,6 @@
   function loadSolo() {
     return loadPersonList(SOLO_KEY) || [];
   }
-
-  const ANSICHTEN = ['yesterday', 'today', 'tomorrow', 'week-prev', 'week', 'week-next'];
-  const TAGE_OFFSET = { yesterday: -1, today: 0, tomorrow: 1 };
 
   function istTagesAnsicht(view = state.view) {
     return Object.prototype.hasOwnProperty.call(TAGE_OFFSET, view);
