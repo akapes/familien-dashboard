@@ -440,7 +440,37 @@ def ereignisse_lesen(
     vergebene_schluessel: set[tuple] = set()
     zeilen = zeilen_entfalten(text)
 
+    # 1. Durchlauf: Ausnahme-Termine (RECURRENCE-ID) je UID sammeln.
+    # Google markiert eine abgesagte/verschobene Einzelinstanz oft als eigenes
+    # VEVENT mit RECURRENCE-ID (Originaldatum) statt als EXDATE in der Serie.
+    # Ohne diese Sammlung würde die Master-Serie die alte Instanz trotzdem erzeugen.
+    ausnahme_daten: dict[str, set[dt.date]] = {}
     block: list[str] = []
+    im_ereignis = False
+    for zeile in zeilen + ['END:VCALENDAR']:
+        if zeile.upper() == 'BEGIN:VEVENT':
+            block = []
+            im_ereignis = True
+        elif zeile.upper() == 'END:VEVENT':
+            if im_ereignis:
+                uid, rid = '', None
+                for b in block:
+                    name, parameter, wert = property_lesen(b)
+                    if name == 'UID':
+                        uid = wert.strip()
+                    elif name == 'RECURRENCE-ID':
+                        try:
+                            rid = zeitpunkt_lesen(wert, parameter).date()
+                        except ValueError:
+                            rid = None
+                if uid and rid:
+                    ausnahme_daten.setdefault(uid, set()).add(rid)
+            im_ereignis = False
+        elif im_ereignis:
+            block.append(zeile)
+
+    # 2. Durchlauf: Einträge erzeugen.
+    block = []
     im_ereignis = False
     for zeile in zeilen + ['END:VCALENDAR']:
         if zeile.upper() == 'BEGIN:VEVENT':
@@ -451,7 +481,7 @@ def ereignisse_lesen(
                 eintraege.extend(
                     ereignis_umwandeln(
                         block, von, bis, aliases, vergebene_ids, vergebene_schluessel, unbekannte,
-                        standard_person, details_quelle, titel_prefix
+                        standard_person, details_quelle, titel_prefix, ausnahme_daten
                     )
                 )
             im_ereignis = False
@@ -476,6 +506,7 @@ def ereignis_umwandeln(
     standard_person: str | None = None,
     details_quelle: str = 'Google Kalender',
     titel_prefix: str | None = None,
+    ausnahme_daten: dict[str, set[dt.date]] | None = None,
 ) -> list[dict]:
     props: list[tuple[str, dict[str, str], str]] = []
     for zeile in block:
@@ -486,7 +517,12 @@ def ereignis_umwandeln(
     def erste(name: str) -> str:
         return next((wert for n, _, wert in props if n == name), '')
 
-    if erste('STATUS').upper() == 'CANCELLED' or not erste('DTSTART'):
+    status = erste('STATUS').upper()
+    if not erste('DTSTART'):
+        return []
+    # CANCELLED-Instanzen: keine Karte erzeugen, aber bei Ausnahmen (RECURRENCE-ID)
+    # den Originaltermin der Master-Serie blockieren.
+    if status == 'CANCELLED':
         return []
 
     start_parameter = next((p for n, p, _ in props if n == 'DTSTART'), {})
@@ -511,6 +547,14 @@ def ereignis_umwandeln(
                 ziel.add(zeitpunkt_lesen(einzelwert, parameter).date())
             except ValueError:
                 pass
+
+    uid = erste('UID') or f'{start:%Y%m%d%H%M%S}-{re.sub(r"[^a-z0-9]", "", erste("SUMMARY").lower())[:20]}'
+    # Ausnahme-Instanzen (RECURRENCE-ID) ersetzen den Serien-Termin an diesem Datum.
+    # Nur beim Master (keine RECURRENCE-ID) anwenden – die Ausnahme selbst
+    # muss ggf. am gleichen Tag angezeigt werden.
+    hat_recurrence_id = any(n == 'RECURRENCE-ID' for n, _, _ in props)
+    if ausnahme_daten and uid in ausnahme_daten and not hat_recurrence_id:
+        exdates = set(exdates) | set(ausnahme_daten[uid])
 
     summare = text_dekodieren(erste('SUMMARY')) or 'Ohne Titel'
     if titel_prefix:
