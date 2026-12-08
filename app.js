@@ -114,6 +114,7 @@
     pdfInfos: {},
     pdfVersuche: {},
     pdfKlasse: '',
+    vertretungsSeite: '',
     mnsProTag: {},
     todayKey: '',
     installPrompt: null,
@@ -1235,12 +1236,16 @@
 
   function pdfStatusHtml(key, datum, nurVorhanden = false) {
     const info = state.pdfInfos[key];
+    const seite = state.vertretungsSeite || '';
+    const seitenLink = seite
+      ? `<a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener">Vertretungsplan ↗</a>`
+      : '';
     if (info && typeof info === 'object') {
       // Die heruntergeladene Datei liegt nur lokal; veröffentlicht wird nur der
       // Online-PDF-Link der Schule, damit der Link auch auf GitHub Pages funktioniert.
       const online = info.url
         ? `<a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener">PDF online ↗</a>`
-        : '';
+        : seitenLink;
       const aenderung = pdfAenderungsText(info);
       const kern = aenderung
         ? `Vertretungs-PDF eingelesen · ${escapeHtml(aenderung)}`
@@ -1253,9 +1258,9 @@
     if (nurVorhanden) return '';
     const versuch = state.pdfVersuche[key];
     if (!versuch) {
-      return `<p class="pdf-status ist-offen" role="status">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft</p>`;
+      return `<p class="pdf-status ist-offen" role="status">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft${seitenLink ? ` · ${seitenLink}` : ''}</p>`;
     }
-    return `<p class="pdf-status ist-fehlend" role="status">⚠️ ${zeitVorn(versuch)}Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden</p>`;
+    return `<p class="pdf-status ist-fehlend" role="status">⚠️ ${zeitVorn(versuch)}Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${seitenLink ? ` · ${seitenLink}` : ''}</p>`;
   }
 
   /** MNSpro-Stand für genau diesen Tag – Änderungen werden pro Tag gezählt. */
@@ -1278,6 +1283,7 @@
   /** Kurzform für die schmalen Tagespalten der Wochenansicht. */
   function pdfKompaktHtml(key, datum) {
     const info = state.pdfInfos[key];
+    const seite = state.vertretungsSeite || '';
     if (info && typeof info === 'object') {
       const aenderung = pdfAenderungsText(info);
       const sichtbar = typeof info.eintraege === 'number'
@@ -1287,7 +1293,7 @@
       const titel = `Vertretungs-PDF eingelesen${aenderung ? ` · ${aenderung}` : ''}${info.heruntergeladen ? ` · Stand ${uhrzeitAusIso(info.heruntergeladen)}` : ''}`;
       const link = info.url
         ? ` <a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener" title="PDF online öffnen" aria-label="PDF online öffnen">↗</a>`
-        : '';
+        : (seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '');
       const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
       return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${zeit}${sichtbar}${link}</div>`;
     }
@@ -1297,10 +1303,12 @@
     const versuch = state.pdfVersuche[key];
     if (!versuch) {
       const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft`;
-      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ?</div>`;
+      const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ?${link}</div>`;
     }
     const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${uhrzeitAusIso(versuch)}`;
-    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}</div>`;
+    const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}${link}</div>`;
   }
 
   /** MNSpro-Kurzform für die Wochenansicht. */
@@ -1387,7 +1395,7 @@
     // Der normale MNSpro-Stand steht tagesbezogen bei den Terminen. Hier bleibt
     // nur die Störungsmeldung, damit ein fehlender Stundenplan nicht unbemerkt bleibt.
     const mns = mnsFehler.length
-      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}</p>`
+      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))} · ${mnsLinkHtml()}</p>`
       : '';
 
     const kalenderMeldungen = kalenderFehler.map((warnung) => {
@@ -2137,12 +2145,14 @@
         state.pdfInfos = inhalt.meta?.pdfs && typeof inhalt.meta.pdfs === 'object' ? inhalt.meta.pdfs : {};
         state.pdfVersuche = inhalt.meta?.versuche && typeof inhalt.meta.versuche === 'object' ? inhalt.meta.versuche : {};
         state.pdfKlasse = String(inhalt.meta?.klasse || '').trim();
+        state.vertretungsSeite = String(inhalt.meta?.seite || '').trim();
       } else {
         warnungHinzufuegen('Vertretungsdatei nicht verfügbar – es werden keine Vertretungen angezeigt.');
         state.vertretungsDatum = '';
         state.pdfInfos = {};
         state.pdfVersuche = {};
         state.pdfKlasse = '';
+        state.vertretungsSeite = '';
       }
 
       const pdfZeiten = Object.values(state.pdfInfos)
@@ -2719,7 +2729,8 @@
     const label = tagesLabel(view);
 
     renderNotices(pdfItems);
-    elements.statusLine.textContent = `${dayItems.length} ${dayItems.length === 1 ? 'Eintrag' : 'Einträge'} für ${label} · ${filterDescription()}`;
+    const dayTermine = dayItems.filter((item) => item.source !== 'weg');
+    elements.statusLine.textContent = `${dayTermine.length} ${dayTermine.length === 1 ? 'Termin' : 'Termine'} für ${label} · ${filterDescription()}`;
     const pdfZeile = pdfStatusHtml(dateKey(day), day) + mnsStatusHtml(dateKey(day), day);
     elements.content.innerHTML = timelineItems.length
       ? timeline(timelineItems, pdfZeile, view === 'today')
@@ -2969,7 +2980,8 @@
     const pdfItems = weekItems.filter(istPdfNotiz);
 
     renderNotices(pdfItems);
-    elements.statusLine.textContent = `${weekItems.length} ${weekItems.length === 1 ? 'Eintrag' : 'Einträge'} ${wochenLabel(wochenOffset())} · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
+    const weekTermine = weekItems.filter((item) => item.source !== 'weg');
+    elements.statusLine.textContent = `${weekTermine.length} ${weekTermine.length === 1 ? 'Termin' : 'Termine'} ${wochenLabel(wochenOffset())} · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
 
     const tage = Array.from({ length: 7 }, (_, index) => {
       const date = addDays(monday, index);
@@ -2986,7 +2998,7 @@
       <div class="week-day-head">
         <div><span class="week-day-name">${WEEKDAYS[tag.date.getDay()]}</span>
           <span class="week-day-date">${formatShortDate(tag.date)}</span></div>
-        <span class="week-day-count">${tag.isToday ? 'Heute' : `${tag.items.length} ${tag.items.length === 1 ? 'Termin' : 'Termine'}`}</span>
+        <span class="week-day-count">${(() => { const n = tag.items.filter((item) => item.source !== 'weg').length; return tag.isToday ? `Heute · ${n} ${n === 1 ? 'Termin' : 'Termine'}` : `${n} ${n === 1 ? 'Termin' : 'Termine'}`; })()}</span>
       </div>
       ${tag.items.length ? (() => { const verbindungen = verbindungenInfos(tag.items); return tag.items.map((item, index) => {
         const cancelled = isCancelled(item);
@@ -3084,15 +3096,23 @@
     }));
 
     // x = ausstehend ohne Ganztag, y = ausstehend inkl. Ganztag, z = alle
+    // Gleiche Zahlen werden weggelassen: "13 (13)/13" -> "13", "2 (2)/5" -> "2/5"
+    // Anfahrten/Rückfahrten (source === 'weg') zählen nicht als Termine.
     const zaehle = (items) => {
-      const ausstehend = items.filter((item) => !istGanztag(item) && !istBeendet(item)).length;
-      const ausstehendMitGanztag = items.filter((item) => istGanztag(item) || !istBeendet(item)).length;
-      return `${ausstehend} (${ausstehendMitGanztag})/${items.length}`;
+      const termine = items.filter((item) => item.source !== 'weg');
+      const x = termine.filter((item) => !istGanztag(item) && !istBeendet(item)).length;
+      const y = termine.filter((item) => istGanztag(item) || !istBeendet(item)).length;
+      const z = termine.length;
+      if (x === y && y === z) return `${z}`;
+      if (x === y) return `${x}/${z}`;
+      if (y === z) return `${x} (${y})`;
+      return `${x} (${y})/${z}`;
     };
+    const gesamtTermine = tag.items.filter((item) => item.source !== 'weg').length;
     const kopf = `<div class="person-day-head">
       <div><span class="person-day-name">${tag.titel}</span>
         ${tag.hinweis ? `<span class="week-day-count">${tag.hinweis}</span>` : ''}</div>
-      <span class="week-day-count">${zaehle(tag.items)} ${tag.items.length === 1 ? 'Termin' : 'Termine'}</span>
+      <span class="week-day-count">${zaehle(tag.items)} ${gesamtTermine === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
     const pdfZeile = pdfStatusHtml(tag.key, tag.date) + mnsStatusHtml(tag.key, tag.date);
 
@@ -3103,7 +3123,7 @@
     const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
       <div class="person-column-head">
         ${personChip(person)}
-        <span class="week-day-count">${zaehle(items)} ${items.length === 1 ? 'Termin' : 'Termine'}</span>
+        <span class="week-day-count">${zaehle(items)} ${items.filter((item) => item.source !== 'weg').length === 1 ? 'Termin' : 'Termine'}</span>
       </div>
       ${items.length ? (() => { const verbindungen = verbindungenInfos(items); return items.map((item, index) => {
         const cancelled = isCancelled(item);
@@ -3129,7 +3149,7 @@
 
     const zeitSpalten = spalten.map(({ person, items }) => ({
       heute: tag.isToday,
-      kopf: `${personChip(person)}<span class="week-day-count">${zaehle(items)} ${items.length === 1 ? 'Termin' : 'Termine'}</span>`,
+      kopf: `${personChip(person)}<span class="week-day-count">${zaehle(items)} ${items.filter((item) => item.source !== 'weg').length === 1 ? 'Termin' : 'Termine'}</span>`,
       items,
       karte: (item, position, start) => {
         const verbindungen = verbindungenInfos(items);
@@ -3164,7 +3184,8 @@
     const bereich = istWochenAnsicht()
       ? `${wochenLabel(wochenOffset())} · nach Personen und Tagen`
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
-    elements.statusLine.textContent = `${alleItems.length} ${alleItems.length === 1 ? 'Eintrag' : 'Einträge'} ${bereich} · ${filterDescription()}`;
+    const alleTermine = alleItems.filter((item) => item.source !== 'weg');
+    elements.statusLine.textContent = `${alleTermine.length} ${alleTermine.length === 1 ? 'Termin' : 'Termine'} ${bereich} · ${filterDescription()}`;
     elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
   }
 

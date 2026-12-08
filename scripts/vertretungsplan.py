@@ -328,7 +328,8 @@ def durchgestrichene_zeilen(pfad: Path, klasse: str, zeilen: list[dict]) -> set[
     for gruppe in gruppen:
         sortiert = sorted(gruppe['broecken'], key=lambda b: b['x'])
         inhalt = ''.join(b['text'] for b in sortiert).replace('\u00a0', ' ').replace(' ', '')
-        if re.match(rf'^{re.escape(klasse)}\d', inhalt, re.I):
+        treffer = re.match(r'^(?P<klasse>[^\s\d]+)\d', inhalt, re.I)
+        if treffer and klasse_passt(treffer.group('klasse'), klasse):
             gruppe['broecken'] = sortiert
             klassen_gruppen.append(gruppe)
 
@@ -387,6 +388,38 @@ def datum_aus_text(text: str, jahr: int) -> tuple[dt.date | None, str | None]:
         return None, wochentag
 
 
+def klasse_passt(gefundene_klasse: str, gesuchte_klasse: str) -> bool:
+    """Prüft, ob eine PDF-Klassenbezeichnung zur gesuchten Klasse gehört.
+
+    Akzeptiert exakte Treffer sowie kombinierte Klassen wie "5ab", "5a/b"
+    oder "5a,5b", wenn die gesuchte Klasse darin enthalten ist.
+    """
+    gefunden = gefundene_klasse.strip().lower()
+    gesucht = gesuchte_klasse.strip().lower()
+    if not gefunden or not gesucht:
+        return False
+    if gefunden == gesucht:
+        return True
+    teile = [teil.strip() for teil in re.split(r'[/,;+&\s]+', gefunden) if teil.strip()]
+    if len(teile) > 1:
+        m_num = re.match(r'^(\d+)\s*', gefunden)
+        prefix = m_num.group(1) if m_num else ''
+        norm = []
+        for teil in teile:
+            if re.fullmatch(r'[a-zäöüß]+', teil) and prefix:
+                norm.append(prefix + teil)
+            else:
+                norm.append(teil)
+        if gesucht in norm:
+            return True
+        return any(klasse_passt(teil, gesucht) for teil in norm if teil != gefunden)
+    m_gesucht = re.match(r'^(\d+)\s*([a-zäöüß]+)$', gesucht)
+    m_gefunden = re.match(r'^(\d+)\s*([a-zäöüß]+)$', gefunden)
+    if m_gesucht and m_gefunden and m_gesucht.group(1) == m_gefunden.group(1):
+        return set(m_gesucht.group(2)).issubset(set(m_gefunden.group(2)))
+    return False
+
+
 def zeilen_lesen(text: str, klasse: str) -> list[dict]:
     """Nur die Zeilen der gewünschten Klasse aus dem PDF-Text herausfiltern."""
     muster = re.compile(
@@ -396,7 +429,7 @@ def zeilen_lesen(text: str, klasse: str) -> list[dict]:
     zeilen: list[dict] = []
     for roh in text.splitlines():
         treffer = muster.match(roh.strip())
-        if treffer and treffer.group('klasse').lower() == klasse.lower():
+        if treffer and klasse_passt(treffer.group('klasse'), klasse):
             zeilen.append(treffer.groupdict())
     return zeilen
 
