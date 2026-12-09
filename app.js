@@ -2375,9 +2375,48 @@
     const top = hoehe + 8;
     document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
     // In "Nach Personen" klebt zusätzlich der Tageskopf; Spaltenköpfe müssen darunter bleiben.
-    const dayHead = elements.content ? elements.content.querySelector('.person-day-head') : null;
-    const dayH = dayHead ? Math.ceil(dayHead.getBoundingClientRect().height || dayHead.offsetHeight || 0) : 0;
+    let dayH = 0;
+    if (state.nachPersonen && elements.content) {
+      elements.content.querySelectorAll('.person-day-head').forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        const stil = getComputedStyle(el);
+        const h = Math.ceil((rect.height || el.offsetHeight || 0) + parseFloat(stil.marginBottom || '0') || 0);
+        if (h > dayH) dayH = h;
+      });
+      if (dayH > 0) state.personDayHeadH = dayH;
+      else if (state.personDayHeadH) dayH = state.personDayHeadH;
+      else dayH = 48; // Fallback, damit Personen-Spaltenkopf nie hinter dem Tageskopf landet
+    } else {
+      state.personDayHeadH = 0;
+      dayH = 0;
+    }
     document.documentElement.style.setProperty('--person-day-head-h', `${dayH}px`);
+    // Direkt setzen als Fallback (falls CSS-Variable/Calc auf dem Gerät zickt).
+    if (elements.content) {
+      const basisTop = `${top}px`;
+      if (state.nachPersonen) {
+        elements.content.querySelectorAll('.person-day').forEach((day) => {
+          const head = day.querySelector('.person-day-head');
+          let h = state.personDayHeadH || dayH || 48;
+          if (head) {
+            const rect = head.getBoundingClientRect();
+            const stil = getComputedStyle(head);
+            const gemessen = Math.ceil((rect.height || head.offsetHeight || 0) + parseFloat(stil.marginBottom || '0') || 0);
+            if (gemessen > 0) h = gemessen;
+          }
+          const offTop = `${top + h}px`;
+          // Personen-Spaltenköpfe (Liste) und Zeitachsen-Kopf (Zeitansicht) unter dem Tageskopf kleben.
+          day.querySelectorAll('.person-column-head, .zeitachse-kopf-sticky').forEach((el) => {
+            el.style.position = 'sticky';
+            el.style.top = offTop;
+            el.style.zIndex = '17';
+          });
+        });
+      } else {
+        elements.content.querySelectorAll('.person-column-head').forEach((el) => { el.style.top = basisTop; el.style.zIndex = ''; el.style.position = ''; });
+        elements.content.querySelectorAll('.zeitachse-kopf-sticky').forEach((el) => { el.style.top = basisTop; el.style.zIndex = ''; el.style.position = ''; });
+      }
+    }
   }
 
   function filterStickyBeobachten() {
@@ -3335,7 +3374,23 @@
     aufklappbarkeitMarkieren();
     filterStickyOffsetAktualisieren();
     zeitachsenScrollSyncInit();
-    requestAnimationFrame(() => filterStickyOffsetAktualisieren());
+    const stickyNachlauf = () => {
+      filterStickyOffsetAktualisieren();
+      // Nach dem Layout (Sticky-Köpfe) die Zeitachsen-Kopfzeilen auf gleiche Höhe bringen.
+      if (state.nachPersonen && elements.content) {
+        elements.content.querySelectorAll('.zeitachse-block').forEach((block) => {
+          const heads = Array.from(block.querySelectorAll('.zeitachse-kopf-zeile > .zeit-spalte-kopf'));
+          heads.forEach((h) => { h.style.minHeight = ''; });
+          let max = 0;
+          heads.forEach((h) => { max = Math.max(max, Math.ceil(h.getBoundingClientRect().height || 0)); });
+          if (max > 0) heads.forEach((h) => { h.style.minHeight = `${max}px`; });
+        });
+        filterStickyOffsetAktualisieren();
+      }
+    };
+    requestAnimationFrame(stickyNachlauf);
+    setTimeout(stickyNachlauf, 120);
+    setTimeout(stickyNachlauf, 500);
   }
 
   /* ---------- Initialisierung ---------- */

@@ -910,7 +910,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 16;
+  z-index: 18;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -927,8 +927,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .person-column-head {
   position: -webkit-sticky;
   position: sticky;
-  top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 0px));
-  z-index: 15;
+  top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
+  z-index: 17;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -968,7 +968,11 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   margin: 0 0 2px;
   border-bottom: 1px solid rgba(44, 58, 85, .35);
 }
-.zeitachse-wrap-kopf { overflow-x: auto; overflow-y: hidden; }
+.person-day .zeitachse-kopf-sticky {
+  top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
+  z-index: 17;
+}
+.zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; }
 .zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
 .zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse {
