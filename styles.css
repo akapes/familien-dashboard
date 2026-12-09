@@ -134,6 +134,11 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .sync-settings-btn:active { transform: scale(.97); }
 .sync-settings-btn[hidden] { display: none; }
+.sync-settings-btn.ist-aktiv {
+  border-color: rgba(53, 208, 165, .55);
+  background: rgba(53, 208, 165, .14);
+  color: #bff3e4;
+}
 
 /* Filterleiste */
 .filter-panel {
@@ -820,10 +825,52 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   background: var(--surface);
 }
 .week-day.is-today { border-color: rgba(124, 156, 255, .65); background: linear-gradient(135deg, rgba(124, 156, 255, .11), var(--surface) 60%); }
-.week-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.week-day-head {
+  position: -webkit-sticky;
+  position: sticky;
+  top: var(--filter-sticky-top, 150px);
+  z-index: 14;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -12px -12px 9px;
+  padding: 12px 12px 8px;
+  background: rgba(27, 36, 57, .96);
+  border-bottom: 1px solid rgba(44, 58, 85, .7);
+  border-radius: 14px 14px 0 0;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.week-day.is-today .week-day-head {
+  background: linear-gradient(135deg, rgba(40, 52, 86, .96), rgba(27, 36, 57, .96) 60%);
+}
 .week-day-name { font-size: 14px; font-weight: 800; }
 .week-day-date { color: var(--muted); font-size: 12px; }
 .week-day-count { color: var(--muted-2); font-size: 11px; }
+
+/* Fixierter Tageskopf in der Einzel-Tagesansicht */
+.view-day-head {
+  position: -webkit-sticky;
+  position: sticky;
+  top: var(--filter-sticky-top, 150px);
+  z-index: 15;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(27, 36, 57, .96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.view-day-head.is-today {
+  border-color: rgba(124, 156, 255, .65);
+  background: linear-gradient(135deg, rgba(40, 52, 86, .96), rgba(27, 36, 57, .96) 60%);
+}
 
 .week-item {
   position: relative;
@@ -859,14 +906,28 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 /* Personen-Spalten für breite Displays */
 .person-day + .person-day { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .person-day { overflow: visible; }
-.person-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.person-day-head {
+  position: -webkit-sticky;
+  position: sticky;
+  top: var(--filter-sticky-top, 150px);
+  z-index: 16;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -2px 9px;
+  padding: 8px 4px;
+  background: rgba(15, 21, 38, .96);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
 .person-day-name { font-size: 15px; font-weight: 800; }
 .people-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; overflow: visible; }
 .person-column { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .person-column-head {
   position: -webkit-sticky;
   position: sticky;
-  top: var(--filter-sticky-top, 150px);
+  top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 0px));
   z-index: 15;
   display: flex;
   align-items: center;

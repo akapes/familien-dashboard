@@ -22,6 +22,7 @@
   const PERSONEN_KEY = 'familien-dashboard.personen';
   const FILTER_COLLAPSED_KEY = 'familien-dashboard.filter-collapsed';
   const ZOOM_KEY = 'familien-dashboard.zoom';
+  const NOTIFY_KEY = 'familien-dashboard.notify-anfahrt';
   const ZOOM_MIN = 0.7;
   const ZOOM_MAX = 1.5;
 
@@ -87,7 +88,8 @@
     syncSave: document.getElementById('syncSave'),
     syncCancel: document.getElementById('syncCancel'),
     syncError: document.getElementById('syncError'),
-    syncSettingsBtn: document.getElementById('syncSettingsBtn')
+    syncSettingsBtn: document.getElementById('syncSettingsBtn'),
+    notifyBtn: document.getElementById('notifyBtn')
   };
 
   const state = {
@@ -131,7 +133,10 @@
     syncAufloesen: null,
     transitCache: { orte: {}, fahrten: {} },
     transitLaeuft: false,
-    aktivitaet: []
+    aktivitaet: [],
+    notifyEnabled: loadNotifyEnabled(),
+    notifiedIds: new Set(),
+    notifyTimer: null
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -1505,6 +1510,17 @@
     return false;
   }
 
+  function loadNotifyEnabled() {
+    try {
+      return localStorage.getItem(NOTIFY_KEY) === '1';
+    } catch (_) { /* Speicher nicht verfügbar */ }
+    return false;
+  }
+
+  function saveNotifyEnabled(value) {
+    try { localStorage.setItem(NOTIFY_KEY, value ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
   function zoomSetzen(wert, speichern = true) {
     const begrenzt = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wert));
     state.zoom = Math.round(begrenzt * 100) / 100;
@@ -1546,6 +1562,110 @@
     elements.toast.hidden = false;
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 1800);
+  }
+
+  /* ---------- Anfahrts-Erinnerungen (nur bei geöffneter App) ---------- */
+
+  function erinnerungUnterstuetzt() {
+    return typeof Notification !== 'undefined';
+  }
+
+  function erinnerungAktiv() {
+    return state.notifyEnabled && erinnerungUnterstuetzt() && Notification.permission === 'granted';
+  }
+
+  function erinnerungStatusText() {
+    if (!erinnerungUnterstuetzt()) return 'Erinnerungen werden von diesem Browser nicht unterstützt.';
+    if (Notification.permission === 'denied') return 'Benachrichtigungen sind im Browser blockiert.';
+    if (erinnerungAktiv()) return 'Anfahrts-Erinnerungen sind aktiv, solange diese App geöffnet ist (15 Minuten vorher).';
+    return 'Anfahrts-Erinnerungen sind aus.';
+  }
+
+  function erinnerungUiAktualisieren() {
+    const btn = elements.notifyBtn;
+    if (!btn) return;
+    const aktiv = erinnerungAktiv();
+    btn.classList.toggle('ist-aktiv', aktiv);
+    btn.setAttribute('aria-pressed', aktiv ? 'true' : 'false');
+    btn.textContent = aktiv ? '🔔' : '🔕';
+    btn.title = erinnerungStatusText();
+    btn.setAttribute('aria-label', aktiv ? 'Anfahrts-Erinnerungen aktiv' : 'Anfahrts-Erinnerungen aus');
+  }
+
+  function erinnerungStart(item) {
+    const tag = parseDate(item.date);
+    if (!tag) return null;
+    return new Date(tag.getFullYear(), tag.getMonth(), tag.getDate(), 0, minutenAusZeit(item.startTime));
+  }
+
+  function erinnerungSenden(item) {
+    const start = erinnerungStart(item);
+    if (!start) return;
+    const zeit = start.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const name = (Array.isArray(item.personen) ? item.personen : [item.person]).filter(Boolean).join(', ');
+    const ziel = item.title || item.fach || 'Termin';
+    const ort = item.ort ? ` · ${item.ort}` : '';
+    const body = `${zeit} ${ziel}${name ? ` · ${name}` : ''}${ort}`;
+    try {
+      new Notification('Anfahrt in 15 Minuten', { body, tag: `fahrt-${item.id}` });
+      aktionProtokollieren(`Erinnerung: ${body}`);
+    } catch (_) {
+      // Benachrichtigung konnte nicht angezeigt werden (z. B. blockiert)
+    }
+  }
+
+  function erinnerungenPruefen() {
+    if (!erinnerungAktiv()) return;
+    const jetzt = Date.now();
+    const bald = jetzt + 15 * 60 * 1000;
+    (state.items || []).forEach((item) => {
+      if (!istHinfahrt(item)) return;
+      if (state.notifiedIds.has(item.id)) return;
+      const start = erinnerungStart(item);
+      if (!start) return;
+      const ts = start.getTime();
+      if (ts <= jetzt) { state.notifiedIds.add(item.id); return; } // schon vorbei
+      if (ts <= bald) {
+        state.notifiedIds.add(item.id);
+        erinnerungSenden(item);
+      }
+    });
+  }
+
+  async function erinnerungUmschalten() {
+    if (!erinnerungUnterstuetzt()) {
+      toast('Benachrichtigungen werden hier nicht unterstützt.');
+      erinnerungUiAktualisieren();
+      return;
+    }
+    if (erinnerungAktiv()) {
+      state.notifyEnabled = false;
+      saveNotifyEnabled(false);
+      erinnerungUiAktualisieren();
+      toast('Anfahrts-Erinnerungen aus.');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      toast('Benachrichtigungen sind im Browser blockiert.');
+      erinnerungUiAktualisieren();
+      return;
+    }
+    let permission = Notification.permission;
+    if (permission !== 'granted') {
+      try { permission = await Notification.requestPermission(); } catch (_) { permission = 'denied'; }
+    }
+    if (permission === 'granted') {
+      state.notifyEnabled = true;
+      saveNotifyEnabled(true);
+      erinnerungUiAktualisieren();
+      toast('Erinnerungen aktiv (nur solange die App geöffnet ist).');
+      erinnerungenPruefen();
+    } else {
+      state.notifyEnabled = false;
+      saveNotifyEnabled(false);
+      erinnerungUiAktualisieren();
+      toast('Benachrichtigung nicht erlaubt.');
+    }
   }
 
   /* ---------- Daten laden ---------- */
@@ -2254,6 +2374,10 @@
     if (hoehe < 20) return;
     const top = hoehe + 8;
     document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
+    // In "Nach Personen" klebt zusätzlich der Tageskopf; Spaltenköpfe müssen darunter bleiben.
+    const dayHead = elements.content ? elements.content.querySelector('.person-day-head') : null;
+    const dayH = dayHead ? Math.ceil(dayHead.getBoundingClientRect().height || dayHead.offsetHeight || 0) : 0;
+    document.documentElement.style.setProperty('--person-day-head-h', `${dayH}px`);
   }
 
   function filterStickyBeobachten() {
@@ -2730,11 +2854,16 @@
 
     renderNotices(pdfItems);
     const dayTermine = dayItems.filter((item) => item.source !== 'weg');
-    elements.statusLine.textContent = `${dayTermine.length} ${dayTermine.length === 1 ? 'Termin' : 'Termine'} für ${label} · ${filterDescription()}`;
+    elements.statusLine.textContent = `${filterDescription()}`;
     const pdfZeile = pdfStatusHtml(dateKey(day), day) + mnsStatusHtml(dateKey(day), day);
-    elements.content.innerHTML = timelineItems.length
+    const dayHead = `<div class="view-day-head${view === 'today' ? ' is-today' : ''}">
+      <div><span class="week-day-name">${escapeHtml(label)}</span>
+        <span class="week-day-date">${escapeHtml(formatLongDate(day))}</span></div>
+      <span class="week-day-count">${dayTermine.length} ${dayTermine.length === 1 ? 'Termin' : 'Termine'}</span>
+    </div>`;
+    elements.content.innerHTML = dayHead + (timelineItems.length
       ? timeline(timelineItems, pdfZeile, view === 'today')
-      : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.');
+      : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
   }
 
   function minutenAusZeit(zeit) {
@@ -3459,6 +3588,11 @@
         : 'Termine werden wieder nach Tagen geordnet.');
     });
 
+    if (elements.notifyBtn) {
+      erinnerungUiAktualisieren();
+      elements.notifyBtn.addEventListener('click', erinnerungUmschalten);
+    }
+
     elements.installBtn.addEventListener('click', async () => {
       if (!state.installPrompt) return;
       state.installPrompt.prompt();
@@ -3741,7 +3875,10 @@
       } else {
         jetztAktualisieren();
       }
+      erinnerungenPruefen();
     }, 60000);
+    // Erinnerung auch nach dem Laden einmal prüfen (z. B. App kurz nach Start geöffnet).
+    setTimeout(erinnerungenPruefen, 4000);
   }
 
   start();
