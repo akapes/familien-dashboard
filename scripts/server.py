@@ -354,11 +354,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 )
                 for schluessel, argumente in aktive_kalender().items()
             }
+            ergebnisse['verschluesseln'] = daten_verschluesseln()
+            self.json_antwort(ergebnisse)
+        elif pfad == '/api/refresh-mnspro':
+            ergebnisse = {}
             if mnspro_aktiv():
                 ergebnisse['mnspro'] = lauf_skript(
                     'mnspro.py', [], mindestabstand=MNSPRO_ABSTAND,
                     erzwingen=erzwingen, schluessel='mnspro'
                 )
+            else:
+                ergebnisse['mnspro'] = {'status': 'uebersprungen', 'grund': 'nicht aktiv'}
             ergebnisse['verschluesseln'] = daten_verschluesseln()
             self.json_antwort(ergebnisse)
         elif pfad == '/api/refresh-pdf':
