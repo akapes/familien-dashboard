@@ -3937,6 +3937,11 @@
       toast('Bitte mindestens eine Datenquelle auswählen.');
       return;
     }
+    const gewaehlte = [
+      auswahl.kalender ? 'Kalender' : null,
+      auswahl.mnspro ? 'MNSpro' : null,
+      auswahl.pdf ? 'Vertretungs-PDF (heute und morgen, wenn Werktag)' : null
+    ].filter(Boolean);
     refreshMenuSetzen(false);
     button.disabled = true;
     const beschriftung = button.textContent;
@@ -3945,31 +3950,35 @@
       // Lokaler Server (Entwicklung): gewählte Quellen direkt neu einlesen.
       // Nacheinander, damit nicht zwei Verschlüsselungsläufe gleichzeitig schreiben.
       if (!statischeSeite()) {
+        aktivitaet(`Aktualisierung gestartet. Ausgewählte Quellen: ${gewaehlte.join(', ')}.`);
         let ok = false;
         const namen = [];
         if (auswahl.kalender) {
-          aktivitaet('Lokal: Kalender wird neu eingelesen …');
+          aktivitaet('Lade Kalender …');
           const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (kalenderAntwort?.ok) { ok = true; namen.push('Kalender'); }
+          if (kalenderAntwort?.ok) { ok = true; namen.push('Kalender'); aktivitaet('Kalender geladen.'); }
+          else aktivitaet('Kalender konnte nicht geladen werden.');
         }
         if (auswahl.mnspro) {
-          aktivitaet('Lokal: MNSpro wird neu eingelesen …');
+          aktivitaet('Lade MNSpro …');
           const mnsproAntwort = await fetch('./api/refresh-mnspro?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (mnsproAntwort?.ok) { ok = true; namen.push('MNSpro'); }
+          if (mnsproAntwort?.ok) { ok = true; namen.push('MNSpro'); aktivitaet('MNSpro geladen.'); }
+          else aktivitaet('MNSpro konnte nicht geladen werden.');
         }
         if (auswahl.pdf) {
-          aktivitaet('Lokal: Vertretungs-PDF wird geholt/verarbeitet …');
+          aktivitaet('Lade Vertretungs-PDF (heute und morgen, wenn Werktag) …');
           const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (pdfAntwort?.ok) { ok = true; namen.push('PDF'); }
+          if (pdfAntwort?.ok) { ok = true; namen.push('Vertretungs-PDF (heute/morgen)'); aktivitaet('Vertretungs-PDF geladen/geprüft (heute/morgen, wenn Werktag).'); }
+          else aktivitaet('Vertretungs-PDF konnte nicht geladen werden.');
         }
         if (ok) {
-          aktivitaet(`Lokal: Daten neu eingelesen (${namen.join(', ')}).`);
+          aktivitaet(`Fertig. Neu geladen: ${namen.join(', ')}.`);
           await loadData(true);
           toast('Ausgewählte Datenquellen neu eingelesen.');
           return;
@@ -4004,14 +4013,14 @@
 
       const vorher = await veroeffentlichterStand();
       button.textContent = 'Starte Abgleich …';
-      aktivitaet('Abgleich wird gestartet (kompletter Import) …');
+      aktivitaet(`Abgleich wird gestartet (kompletter Import): ${gewaehlte.join(', ')} ausgewählt; remote werden Kalender, MNSpro und Vertretungs-PDF geprüft.`);
       if (!(await syncStarten(ziel))) {
         toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
         return;
       }
       localStorage.setItem(SYNC_START_KEY, String(Date.now()));
       button.textContent = 'Warte auf Daten …';
-      aktivitaet('Abgleich läuft – warte auf neue veröffentlichte Daten …');
+      aktivitaet('Abgleich läuft – warte auf neue veröffentlichte Daten (Kalender/MNSpro/Vertretungs-PDF) …');
       if (await aufNeuenStandWarten(vorher, button, beschriftung)) {
         aktivitaet('Neue Daten erkannt – lade Ansicht neu …');
         await loadData(true);
