@@ -185,20 +185,27 @@ def relevante_daten(heute: dt.date, abend: bool = False) -> list[dt.date]:
 
     So meldet die Wochenansicht einen Plan für Donnerstag oder Freitag nicht
     vorschnell als fehlend, nur weil bisher nur heute und morgen geprüft wurden.
-    Am Freitagabend wird nichts mehr gesucht, am Sonntagabend der Montag.
+    Am Freitagabend wird nichts mehr gesucht, am Sonntag (oder Sonntagabend) der Montag.
+    Morgen wird immer mit geprüft, wenn es ein Werktag ist.
     """
     wochentag = heute.weekday()
     if wochentag == 5:  # Samstag
-        return []
-    if wochentag == 6:  # Sonntag
-        return [heute + dt.timedelta(days=1)] if abend else []
-    if wochentag == 4:  # Freitag
-        return [] if abend else [heute]
-    tage = [heute]
-    tag = heute + dt.timedelta(days=1)
-    while tag.weekday() < 5:
-        tage.append(tag)
-        tag += dt.timedelta(days=1)
+        tage = []
+    elif wochentag == 6:  # Sonntag – morgen ist Montag (Werktag)
+        tage = [heute + dt.timedelta(days=1)]
+    elif wochentag == 4:  # Freitag
+        tage = [] if abend else [heute]
+    else:
+        tage = [heute]
+        tag = heute + dt.timedelta(days=1)
+        while tag.weekday() < 5:
+            tage.append(tag)
+            tag += dt.timedelta(days=1)
+
+    morgen = heute + dt.timedelta(days=1)
+    if morgen.weekday() < 5 and morgen not in tage:
+        tage.append(morgen)
+    tage.sort()
     return tage
 
 
@@ -700,6 +707,8 @@ def auto_main(args) -> int:
     if not pruefen:
         print(f'PDFs für {", ".join(tag.strftime("%d.%m.%Y") for tag in tage)} sind aktuell.')
         return 0
+
+    print(f'Prüfe Vertretungs-PDFs für: {", ".join(tag.strftime("%d.%m.%Y") for tag in pruefen)}.')
 
     try:
         links = pdf_links(hole_html(args.seite), args.seite)
