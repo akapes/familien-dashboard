@@ -3915,7 +3915,7 @@
   }
 
   function refreshAuswahl() {
-    const auswahl = { kalender: true, pdf: true };
+    const auswahl = { kalender: true, mnspro: true, pdf: true };
     if (!elements.refreshMenu) return auswahl;
     elements.refreshMenu.querySelectorAll('input[name="refreshSource"]').forEach((input) => {
       auswahl[input.value] = !!input.checked;
@@ -3933,7 +3933,7 @@
     const button = elements.refreshBtn;
     if (!button || button.disabled) return;
     const auswahl = { ...refreshAuswahl(), ...(optionen.auswahl || {}) };
-    if (!auswahl.kalender && !auswahl.pdf) {
+    if (!auswahl.kalender && !auswahl.mnspro && !auswahl.pdf) {
       toast('Bitte mindestens eine Datenquelle auswählen.');
       return;
     }
@@ -3946,26 +3946,36 @@
       // Nacheinander, damit nicht zwei Verschlüsselungsläufe gleichzeitig schreiben.
       if (!statischeSeite()) {
         let ok = false;
+        const namen = [];
         if (auswahl.kalender) {
-          aktivitaet('Lokal: Kalender/MNSpro werden neu eingelesen …');
+          aktivitaet('Lokal: Kalender wird neu eingelesen …');
           const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          ok = ok || !!kalenderAntwort?.ok;
+          if (kalenderAntwort?.ok) { ok = true; namen.push('Kalender'); }
+        }
+        if (auswahl.mnspro) {
+          aktivitaet('Lokal: MNSpro wird neu eingelesen …');
+          const mnsproAntwort = await fetch('./api/refresh-mnspro?force=1', {
+            method: 'POST', cache: 'no-cache'
+          }).catch(() => null);
+          if (mnsproAntwort?.ok) { ok = true; namen.push('MNSpro'); }
         }
         if (auswahl.pdf) {
           aktivitaet('Lokal: Vertretungs-PDF wird geholt/verarbeitet …');
           const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          ok = ok || !!pdfAntwort?.ok;
+          if (pdfAntwort?.ok) { ok = true; namen.push('PDF'); }
         }
         if (ok) {
-          aktivitaet(`Lokal: Daten neu eingelesen${auswahl.kalender ? ' (Kalender/MNSpro)' : ''}${auswahl.pdf ? ' (PDF)' : ''}.`);
+          aktivitaet(`Lokal: Daten neu eingelesen (${namen.join(', ')}).`);
           await loadData(true);
           toast('Ausgewählte Datenquellen neu eingelesen.');
           return;
         }
+        toast('Keine der ausgewählten Quellen konnte lokal aktualisiert werden.');
+        return;
       }
 
       // GitHub Pages: der Remote-Lauf aktualisiert immer den kompletten Stand.
@@ -4021,10 +4031,12 @@
 
   async function hintergrundAktualisierung() {
     if (statischeSeite()) return;
-    // Erst Kalender/MNSpro, dann PDF – so schreiben nicht zwei Läufe gleichzeitig
-    // die verschlüsselte Datei. Die Skripte beachten ihre eigenen Mindestpausen.
-    aktivitaet('Hintergrund: prüfe Kalender/MNSpro …');
+    // Erst Kalender, dann MNSpro, dann PDF – nacheinander, damit nicht zwei Läufe
+    // gleichzeitig die verschlüsselte Datei schreiben. Die Skripte beachten ihre Mindestpausen.
+    aktivitaet('Hintergrund: prüfe Kalender …');
     await fetch('./api/refresh-kalender', { method: 'POST', cache: 'no-cache' }).catch(() => null);
+    aktivitaet('Hintergrund: prüfe MNSpro …');
+    await fetch('./api/refresh-mnspro', { method: 'POST', cache: 'no-cache' }).catch(() => null);
     aktivitaet('Hintergrund: prüfe Vertretungs-PDF …');
     await fetch('./api/refresh-pdf', { method: 'POST', cache: 'no-cache' }).catch(() => null);
     if (state.dateien) await loadData(true);
