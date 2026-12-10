@@ -1443,7 +1443,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 /* Floating-Sprungknöpfe (Tagesanfang / Jetzt / Tagesende) */
 .sprung-nav {
   position: fixed;
-  right: calc(10px + env(safe-area-inset-right, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: flex;
@@ -1481,4 +1481,139 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+/* Durchblick / Refresh pro Quelle */
+.quellen-panel { display: grid; gap: 8px; }
+.quellen-kopf { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.quellen-liste { display: grid; gap: 6px; }
+.quelle-zeile {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.quelle-ampel { line-height: 1.2; font-size: 12px; padding-top: 2px; }
+.quelle-text { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.quelle-text strong { color: var(--text); }
+.quelle-text .status-link { margin-left: 4px; }
+
+.mini-refresh {
+  appearance: none;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.04);
+  color: var(--text);
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.mini-refresh:hover { background: rgba(110,168,255,0.14); border-color: rgba(110,168,255,0.35); color: #9cc2ff; }
+.mini-refresh:active { transform: scale(.96); }
+
+.pdf-status, .mns-status { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.status-zeile { min-width: 0; flex: 1 1 auto; }
+
+.summary-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.07);
+}
+.summary-label { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
+.summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.04);
+}
+.summary-pill.ist-ok { color: #8fe3a2; background: rgba(89,211,130,0.10); border-color: rgba(89,211,130,0.25); }
+.summary-pill.ist-warn { color: #ffcf7a; background: rgba(245,185,66,0.10); border-color: rgba(245,185,66,0.28); }
+.summary-pill.ist-info { color: #9cc2ff; background: rgba(110,168,255,0.10); border-color: rgba(110,168,255,0.28); }
+.summary-pill.ist-offen { color: #e6e9f2; background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.14); }
+
+.legende-panel {
+  margin-top: 4px;
+  border: 1px dashed rgba(255,255,255,0.10);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.02);
+  color: var(--muted);
+}
+.legende-panel summary { cursor: pointer; padding: 8px 10px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.legende-panel[open] summary { border-bottom: 1px dashed rgba(255,255,255,0.08); }
+.legende-grid { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 10px; font-size: 12px; }
+.legende-item { display: inline-flex; align-items: center; gap: 7px; }
+.legende-swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); display: inline-block; }
+.legende-swatch.is-entfall { background: rgba(255,125,138,0.18); border-color: rgba(255,125,138,0.45); }
+.legende-swatch.is-vertretung { background: rgba(110,168,255,0.18); border-color: rgba(110,168,255,0.45); }
+.legende-swatch.is-ganztag { background: rgba(245,185,66,0.16); border-color: rgba(245,185,66,0.45); }
+.legende-swatch.is-weg { background: rgba(78,197,212,0.16); border-color: rgba(78,197,212,0.45); }
+.legende-badge { padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); font-size: 10px; color: var(--text); }
+.legende-hinweis { margin: 0; padding: 0 10px 10px; font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+.pdf-status-kompakt { gap: 6px; align-items: center; }
+.pdf-status-kompakt .status-zeile { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdf-status-kompakt .mini-refresh { width: 22px; height: 22px; font-size: 13px; border-radius: 7px; }
+
+.hinweis-badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10px; font-weight:700; margin-right:6px; vertical-align:middle; }
+.hinweis-badge.ist-offen { color:#ffd7a8; background:rgba(245,185,66,0.14); border:1px solid rgba(245,185,66,0.35); }
+.mini-refresh[disabled] { opacity:.55; cursor:wait; }
+
+/* Personen-Sprung (links/rechts) */
+.personen-sprung-nav-float {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 8px;
+  z-index: 45;
+}
+.personen-sprung-nav-float[hidden] { display: none !important; }
+.sprung-btn-person { width: 46px; height: 46px; font-size: 26px; font-weight: 700; }
+
+.personen-sprung-nav {
+  display: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0 0 8px;
+}
+.personen-sprung-text { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.personen-sprung-btn {
+  appearance: none;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(27,36,57,0.9);
+  color: var(--text);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.personen-sprung-btn:hover { background: rgba(110,168,255,0.14); color: #9cc2ff; }
+@media (max-width: 700px) {
+  .personen-sprung-nav-float { right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 }

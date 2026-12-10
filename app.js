@@ -95,7 +95,10 @@
     jumpEnd: document.getElementById('jumpEnd'),
     refreshMenuBtn: document.getElementById('refreshMenuBtn'),
     refreshMenu: document.getElementById('refreshMenu'),
-    refreshRunBtn: document.getElementById('refreshRunBtn')
+    refreshRunBtn: document.getElementById('refreshRunBtn'),
+    personenSprungNav: document.getElementById('personenSprungNav'),
+    personPrev: document.getElementById('personPrev'),
+    personNext: document.getElementById('personNext')
   };
 
   const state = {
@@ -123,6 +126,7 @@
     pdfVersuche: {},
     pdfKlasse: '',
     vertretungsSeite: '',
+    letzteVersuche: {},
     mnsProTag: {},
     todayKey: '',
     installPrompt: null,
@@ -1245,6 +1249,43 @@
     return `<a class="status-link" href="${MNS_URL}" target="_blank" rel="noopener">MNSpro ↗</a>`;
   }
 
+  function refreshMiniBtn(quellen, label, title) {
+    const q = JSON.stringify(quellen).replace(/"/g, '&quot;');
+    return `<button class="mini-refresh" type="button" data-refresh-quellen="${q}" aria-label="${escapeHtml(label)}" title="${escapeHtml(title || label)}">↻</button>`;
+  }
+
+  function quelleAlterText(iso) {
+    const ms = Date.parse(String(iso || ''));
+    if (!Number.isFinite(ms)) return 'kein Stand';
+    const min = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    if (min < 1) return 'gerade eben';
+    if (min < 60) return `vor ${min} Min.`;
+    const std = Math.round(min / 60);
+    if (std < 24) return `vor ${std} Std.`;
+    const tage = Math.round(std / 24);
+    return `vor ${tage} Tag${tage === 1 ? '' : 'en'}`;
+  }
+
+  function quelleAmpel(iso, fehlermeldung = '', warnMinuten = 90) {
+    if (fehlermeldung) return { klasse: 'ist-fehler', label: 'Fehler', icon: '🔴' };
+    const ms = Date.parse(String(iso || ''));
+    if (!Number.isFinite(ms)) return { klasse: 'ist-offen', label: 'fehlt', icon: '⚪' };
+    const alt = Date.now() - ms > warnMinuten * 60 * 1000;
+    return alt ? { klasse: 'ist-alt', label: 'alt', icon: '🟡' } : { klasse: 'ist-ok', label: 'aktuell', icon: '🟢' };
+  }
+
+  function letzterVersuchText(art) {
+    const v = state.letzteVersuche?.[art];
+    if (!v) return '';
+    if (v.ok) return `letzter Versuch ${escapeHtml(quelleAlterText(v.zeit))} ok`;
+    return `letzter Versuch ${escapeHtml(quelleAlterText(v.zeit))} fehlgeschlagen`;
+  }
+
+  function versuchMerken(art, ok) {
+    state.letzteVersuche = state.letzteVersuche || {};
+    state.letzteVersuche[art] = { ok: !!ok, zeit: new Date().toISOString() };
+  }
+
   function pdfAenderungsText(info) {
     if (!info || typeof info.eintraege !== 'number') return '';
     if (info.eintraege === 0) return `keine Änderungen${pdfKlassenText()}`;
@@ -1257,6 +1298,7 @@
     const seitenLink = seite
       ? `<a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener">Vertretungsplan ↗</a>`
       : '';
+    const refresh = refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren', 'Vertretungs-PDF aktualisieren (auf GitHub Pages: kompletter Abgleich)');
     if (info && typeof info === 'object') {
       // Die heruntergeladene Datei liegt nur lokal; veröffentlicht wird nur der
       // Online-PDF-Link der Schule, damit der Link auch auf GitHub Pages funktioniert.
@@ -1268,33 +1310,41 @@
         ? `Vertretungs-PDF eingelesen · ${escapeHtml(aenderung)}`
         : 'Vertretungs-PDF eingelesen';
       const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
-      return `<p class="pdf-status ${klasse}" role="status">📄 ${zeitVorn(info.heruntergeladen)}${kern}${online ? ` · ${online}` : ''}</p>`;
+      const stand = info.heruntergeladen ? ` · Stand ${escapeHtml(quelleAlterText(info.heruntergeladen))}` : '';
+      return `<p class="pdf-status ${klasse}" role="status"><span class="status-zeile">📄 ${zeitVorn(info.heruntergeladen)}${kern}${stand}${online ? ` · ${online}` : ''}</span>${refresh}</p>`;
     }
     // Am Wochenende erwarten wir gar keinen Plan – deshalb keine Warnung.
     if (datum.getDay() === 0 || datum.getDay() === 6) return '';
     if (nurVorhanden) return '';
     const versuch = state.pdfVersuche[key];
     if (!versuch) {
-      return `<p class="pdf-status ist-offen" role="status">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft${seitenLink ? ` · ${seitenLink}` : ''}</p>`;
+      return `<p class="pdf-status ist-offen" role="status"><span class="status-zeile">📄 Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft${seitenLink ? ` · ${seitenLink}` : ''}</span>${refresh}</p>`;
     }
-    return `<p class="pdf-status ist-fehlend" role="status">⚠️ ${zeitVorn(versuch)}Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${seitenLink ? ` · ${seitenLink}` : ''}</p>`;
+    const versuchText = letzterVersuchText('pdf') ? ` · ${letzterVersuchText('pdf')}` : '';
+    return `<p class="pdf-status ist-fehlend" role="status"><span class="status-zeile">⚠️ ${zeitVorn(versuch)}Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden${seitenLink ? ` · ${seitenLink}` : ''}${versuchText}</span>${refresh}</p>`;
   }
 
   /** MNSpro-Stand für genau diesen Tag – Änderungen werden pro Tag gezählt. */
   function mnsStatusHtml(key, datum) {
     const zeit = state.quellenZeiten.mns;
-    if (!zeit) return '';
+    const refresh = refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren', 'MNSpro aktualisieren (auf GitHub Pages: kompletter Abgleich)');
+    if (!zeit) {
+      const fehler = state.quellenFehler?.mns?.length ? ` · ${escapeHtml(state.quellenFehler.mns[0].replace(/^[^:]+: /, ''))}` : '';
+      const versuch = letzterVersuchText('mnspro') ? ` · ${letzterVersuchText('mnspro')}` : '';
+      return `<p class="mns-status ist-offen" role="status"><span class="status-zeile">📚 MNSpro noch nicht geladen${fehler} · ${mnsLinkHtml()}${versuch}</span>${refresh}</p>`;
+    }
     const tag = state.mnsProTag[key];
     const wochenende = datum.getDay() === 0 || datum.getDay() === 6;
     if (wochenende && (!tag || !tag.gesamt)) return '';
+    const stand = ` · Stand ${escapeHtml(quelleAlterText(zeit))}`;
     if (!tag || !tag.gesamt) {
-      return `<p class="mns-status ist-offen" role="status">📚 ${zeitVorn(zeit)}MNSpro: keine Einträge · ${mnsLinkHtml()}</p>`;
+      return `<p class="mns-status ist-offen" role="status"><span class="status-zeile">📚 ${zeitVorn(zeit)}MNSpro: keine Einträge${stand} · ${mnsLinkHtml()}</span>${refresh}</p>`;
     }
     const text = tag.geaendert === 0
       ? 'MNSpro: keine Änderungen'
       : `MNSpro: ${tag.geaendert} ${tag.geaendert === 1 ? 'Änderung' : 'Änderungen'}`;
     const klasse = tag.geaendert ? 'ist-geaendert' : 'ist-vorhanden';
-    return `<p class="mns-status ${klasse}" role="status">📚 ${zeitVorn(zeit)}${escapeHtml(text)} · ${mnsLinkHtml()}</p>`;
+    return `<p class="mns-status ${klasse}" role="status"><span class="status-zeile">📚 ${zeitVorn(zeit)}${escapeHtml(text)}${stand} · ${mnsLinkHtml()}</span>${refresh}</p>`;
   }
 
   /** Kurzform für die schmalen Tagespalten der Wochenansicht. */
@@ -1312,7 +1362,7 @@
         ? ` <a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener" title="PDF online öffnen" aria-label="PDF online öffnen">↗</a>`
         : (seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '');
       const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
-      return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ${zeit}${sichtbar}${link}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ${zeit}${sichtbar}${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
     }
     if (datum.getDay() === 0 || datum.getDay() === 6) {
       return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">PDF ·</div>';
@@ -1321,11 +1371,11 @@
     if (!versuch) {
       const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft`;
       const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
-      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ?${link}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ?${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
     }
     const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${uhrzeitAusIso(versuch)}`;
     const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
-    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}${link}</div>`;
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
   }
 
   /** MNSpro-Kurzform für die Wochenansicht. */
@@ -1337,7 +1387,7 @@
     const kurz = escapeHtml(pdfKurzZeit(zeit));
     if (!tag || !tag.gesamt) {
       const titel = `MNSpro: keine Einträge · Stand ${uhrzeitAusIso(zeit)}`;
-      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">MNS – · ${kurz}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS – · ${kurz}</span>${refreshMiniBtn(['mnspro'],'MNSpro aktualisieren')}</div>`;
     }
     const sichtbar = tag.geaendert ? String(tag.geaendert) : '✓';
     const text = tag.geaendert
@@ -1345,7 +1395,7 @@
       : 'MNSpro: keine Änderungen';
     const titel = `${text} · Stand ${uhrzeitAusIso(zeit)}`;
     const klasse = tag.geaendert ? 'ist-geaendert' : 'ist-vorhanden';
-    return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}">MNS ${sichtbar} · ${kurz}</div>`;
+    return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS ${sichtbar} · ${kurz}</span>${refreshMiniBtn(['mnspro'],'MNSpro aktualisieren')}</div>`;
   }
 
   function importZeit(meta) {
@@ -1409,27 +1459,36 @@
     const mnsPerson = personFuerDatei('mnspro.json');
     const mnsName = `MNSpro${mnsPerson ? ` (${mnsPerson})` : ''}`;
 
-    // Der normale MNSpro-Stand steht tagesbezogen bei den Terminen. Hier bleibt
-    // nur die Störungsmeldung, damit ein fehlender Stundenplan nicht unbemerkt bleibt.
-    const mns = mnsFehler.length
-      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(mnsZeit)}${escapeHtml(mnsName)} funktioniert nicht: ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))} · ${mnsLinkHtml()}</p>`
-      : '';
-
     const kalenderMeldungen = kalenderFehler.map((warnung) => {
       const trenn = warnung.indexOf(': ');
       const name = trenn >= 0 ? warnung.slice(0, trenn) : 'Kalender';
       const grund = trenn >= 0 ? warnung.slice(trenn + 2) : warnung;
       return `${name} unvollständig (${kurzerGrund(grund)})`;
     });
-    const kalender = kalenderMeldungen.length
-      ? `<p class="quellen-status ist-fehlend" role="status">⚠️ ${zeitVorn(kalenderZeit)}${escapeHtml(kalenderMeldungen.join(' · '))}</p>`
-      : `<p class="quellen-status ist-vorhanden" role="status">✅ ${zeitVorn(kalenderZeit)}Kalender aktuell</p>`;
+
+    const kalenderAmpel = quelleAmpel(kalenderZeit, kalenderFehler[0] || '', 90);
+    const mnsAmpel = quelleAmpel(mnsZeit, mnsFehler[0] || '', 90);
+    const pdfZeiten = Object.values(state.pdfInfos || {}).map((i) => i?.heruntergeladen).filter(Boolean);
+    const pdfLetzter = letzteUhrzeit(pdfZeiten);
+    const pdfFehler = Object.keys(state.pdfVersuche || {}).length && !pdfLetzter ? 'nicht vorhanden' : '';
+    const pdfAmpel = quelleAmpel(pdfLetzter, pdfFehler, 24 * 60);
 
     const aktualisiert = state.letzteAktualisierung
-      ? `<p class="quellen-status ${state.aktualisierungVeraltet ? 'ist-fehlend' : 'ist-vorhanden'}" role="status">${state.aktualisierungVeraltet ? '⚠️' : '🕒'} ${zeitVorn(state.letzteAktualisierung)}${state.aktualisierungVeraltet ? 'Aktualisierung ausgeblieben' : 'Zuletzt aktualisiert'}</p>`
+      ? `<p class="quellen-status ${state.aktualisierungVeraltet ? 'ist-fehlend' : 'ist-vorhanden'}" role="status">${state.aktualisierungVeraltet ? '⚠️' : '🕒'} ${zeitVorn(state.letzteAktualisierung)}${state.aktualisierungVeraltet ? 'Aktualisierung ausgeblieben' : 'Zuletzt aktualisiert'} · ${escapeHtml(quelleAlterText(state.letzteAktualisierung))}</p>`
       : '';
 
-    return aktualisiert + mns + kalender;
+    const zeilen = [
+      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderZeit ? escapeHtml(quelleAlterText(kalenderZeit)) : 'kein Stand'}${kalenderMeldungen.length ? ` · ${escapeHtml(kalenderMeldungen.join(' · '))}` : ' · aktuell'}${letzterVersuchText('kalender') ? ` · ${letzterVersuchText('kalender')}` : ''}</span>${refreshMiniBtn(['kalender'], 'Kalender aktualisieren', 'Kalender aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsZeit ? escapeHtml(quelleAlterText(mnsZeit)) : 'kein Stand'}${mnsFehler.length ? ` · ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}` : ' · bereit'}${letzterVersuchText('mnspro') ? ` · ${letzterVersuchText('mnspro')}` : ''} · ${mnsLinkHtml()}</span>${refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren', 'MNSpro aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfLetzter ? escapeHtml(quelleAlterText(pdfLetzter)) : 'kein Stand'}${pdfFehler && !pdfLetzter ? ' · noch kein passendes PDF' : ''}${letzterVersuchText('pdf') ? ` · ${letzterVersuchText('pdf')}` : ''}</span>${refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren', 'Vertretungs-PDF aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`
+    ];
+
+    return `<div class="quellen-panel">
+      ${aktualisiert}
+      <div class="quellen-kopf"><span class="quellen-kopf-titel">Datenquellen</span><span class="quellen-kopf-hinweis">Stand pro Quelle</span></div>
+      <div class="quellen-liste">${zeilen.join('')}</div>
+      ${renderLegendeHtml()}
+    </div>`;
   }
 
   function sortByTime(items) {
@@ -2686,7 +2745,11 @@
     const knopf = item.verbindungFehler && !item.verbindungLaeuft
       ? ` <button type="button" class="verbindung-retry" data-verbindung-retry="${escapeHtml(item.id)}" aria-label="Verbindung noch einmal versuchen">↻ Noch mal versuchen</button>`
       : '';
-    return `<p class="${klasse}">${textMitAdressLinks(item.hinweis)}${knopf}</p>`;
+    const roh = String(item.hinweis);
+    const badge = roh.includes('Adresse fehlt')
+      ? '<span class="hinweis-badge ist-offen">Adresse fehlt</span> '
+      : '';
+    return `<p class="${klasse}">${badge}${textMitAdressLinks(item.hinweis)}${knopf}</p>`;
   }
 
   function wegRichtung(item) {
@@ -2850,6 +2913,37 @@
       </div>`;
   }
 
+  function renderLegendeHtml() {
+    return `<details class="legende-panel">
+      <summary>Legende / Durchblick</summary>
+      <div class="legende-grid">
+        <span class="legende-item"><span class="legende-swatch is-entfall"></span>Entfall/abgesagt</span>
+        <span class="legende-item"><span class="legende-swatch is-vertretung"></span>Vertretung/Änderung</span>
+        <span class="legende-item"><span class="legende-swatch is-ganztag"></span>Ganztag</span>
+        <span class="legende-item"><span class="legende-swatch is-weg"></span>Anfahrt/Rückfahrt</span>
+        <span class="legende-item"><span class="legende-badge">Adresse fehlt</span>kein Fahrweg berechenbar</span>
+        <span class="legende-item"><span class="legende-badge">PDF 2</span>Änderungen aus Vertretungs-PDF</span>
+      </div>
+      <p class="legende-hinweis">„↻“ aktualisiert lokal nur die gewählte Quelle. Auf GitHub Pages wird dabei der komplette Abgleich gestartet.</p>
+    </details>`;
+  }
+
+  function renderSummaryHtml(dayItems) {
+    const relevante = dayItems.filter((item) => item.source !== 'weg');
+    const entfaelle = relevante.filter((item) => isCancelled(item)).length;
+    const aenderungen = relevante.filter((item) => item.isSubstitution || (item.changes || []).length).length;
+    const ohneAdresse = dayItems.filter((item) => item.source === 'weg' && item.fahrt?.hatAdresse === false).length;
+    const keys = Object.keys(state.pdfVersuche || {}).length ? Object.keys(state.pdfVersuche || {}) : (state.view === 'today' ? [dateKey(new Date())] : []);
+    const pdfFehlt = keys.some((k) => !state.pdfInfos?.[k] && state.pdfVersuche?.[k] && ![0,6].includes(parseDate(k)?.getDay?.()));
+    const teile = [];
+    if (entfaelle) teile.push(`<span class="summary-pill ist-warn">⚠️ ${entfaelle} Entfall${entfaelle === 1 ? '' : 'e'}</span>`);
+    if (aenderungen) teile.push(`<span class="summary-pill ist-info">🔄 ${aenderungen} Änderung${aenderungen === 1 ? '' : 'en'}</span>`);
+    if (ohneAdresse) teile.push(`<span class="summary-pill ist-offen">📍 ${ohneAdresse}× Adresse fehlt</span>`);
+    if (pdfFehlt) teile.push(`<span class="summary-pill ist-warn">📄 PDF fehlt</span>`);
+    if (!teile.length) teile.push('<span class="summary-pill ist-ok">✅ Keine Auffälligkeiten</span>');
+    return `<div class="summary-panel" aria-label="Kurzüberblick"><span class="summary-label">Kurzüberblick</span>${teile.join('')}</div>`;
+  }
+
   function renderQuellenStatus() {
     elements.quellenSection.hidden = false;
     elements.quellenSection.innerHTML = quellenStatusHtml();
@@ -2907,12 +3001,13 @@
     const dayTermine = dayItems.filter((item) => item.source !== 'weg');
     elements.statusLine.textContent = `${filterDescription()}`;
     const pdfZeile = pdfStatusHtml(dateKey(day), day) + mnsStatusHtml(dateKey(day), day);
+    const summary = renderSummaryHtml(dayItems);
     const dayHead = `<div class="view-day-head${view === 'today' ? ' is-today' : ''}">
       <div><span class="week-day-name">${escapeHtml(label)}</span>
         <span class="week-day-date">${escapeHtml(formatLongDate(day))}</span></div>
       <span class="week-day-count">${dayTermine.length} ${dayTermine.length === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
-    elements.content.innerHTML = dayHead + (timelineItems.length
+    elements.content.innerHTML = summary + dayHead + (timelineItems.length
       ? timeline(timelineItems, pdfZeile, view === 'today')
       : pdfZeile + emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
   }
@@ -3070,6 +3165,104 @@
     return scrollZumTagesanfang();
   }
 
+  function personSprungZiele() {
+    const koepfe = Array.from(elements.content.querySelectorAll('.zeit-spalte-kopf[data-person-spalte]'));
+    if (koepfe.length > 1) return { typ: 'zeit', ziele: koepfe };
+    const cols = Array.from(elements.content.querySelectorAll('.person-column'));
+    if (cols.length > 1) return { typ: 'spalten', ziele: cols };
+    return { typ: '', ziele: [] };
+  }
+
+  function hatNebeneinanderPersonen() {
+    const { typ, ziele } = personSprungZiele();
+    if (ziele.length < 2) return false;
+    if (typ === 'zeit') return true;
+    const tops = ziele.map((c) => Math.round(c.getBoundingClientRect().top));
+    return tops.some((t, i) => tops.some((t2, j) => i !== j && Math.abs(t - t2) < 40));
+  }
+
+  function personSprungAktualisieren() {
+    const nav = elements.personenSprungNav;
+    if (!nav) return;
+    const zeigen = state.nachPersonen && hatNebeneinanderPersonen();
+    nav.hidden = !zeigen;
+  }
+
+  function personSprung(richtung) {
+    // Bei mehreren Tagesblöcken den nehmen, der gerade im Sichtbereich ist.
+    const bloecke = Array.from(elements.content.querySelectorAll('.zeitachse-block[data-personen-block], .person-day'));
+    let bereich = document;
+    if (bloecke.length > 1) {
+      const mitte = window.scrollY + window.innerHeight * 0.35;
+      let besterBlock = bloecke[0];
+      let besterDist = Infinity;
+      bloecke.forEach((block) => {
+        const r = block.getBoundingClientRect();
+        const top = window.scrollY + r.top;
+        const dist = Math.abs(top - mitte);
+        if (dist < besterDist) { besterDist = dist; besterBlock = block; }
+      });
+      bereich = besterBlock;
+    }
+    let koepfe = Array.from(bereich.querySelectorAll('.zeit-spalte-kopf[data-person-spalte]'));
+    let typ = koepfe.length > 1 ? 'zeit' : '';
+    let ziele = koepfe;
+    if (ziele.length < 2) {
+      const cols = Array.from(bereich.querySelectorAll('.person-column'));
+      if (cols.length > 1) { typ = 'spalten'; ziele = cols; }
+    }
+    if (ziele.length < 2) {
+      const global = personSprungZiele();
+      typ = global.typ; ziele = global.ziele;
+    }
+    if (ziele.length < 2) return;
+    const viewportLeft = 8;
+    let aktiv = 0;
+    let bester = Infinity;
+    ziele.forEach((el, index) => {
+      const d = Math.abs(el.getBoundingClientRect().left - viewportLeft);
+      if (d < bester) { bester = d; aktiv = index; }
+    });
+    // Wenn aktuelle Spalte schon ziemlich links ist und wir nach rechts wollen, nimm nächste.
+    const aktuellerLeft = ziele[aktiv].getBoundingClientRect().left;
+    let zielIndex = aktiv + richtung;
+    if (richtung > 0 && aktuellerLeft < -20) zielIndex = aktiv; // erst aktuelle sauber ausrichten
+    if (richtung < 0 && aktuellerLeft > 40) zielIndex = aktiv;
+    zielIndex = Math.max(0, Math.min(ziele.length - 1, zielIndex));
+    const ziel = ziele[zielIndex];
+    if (!ziel) return;
+
+    if (typ === 'zeit') {
+      const wrap = ziel.closest('.zeitachse-wrap');
+      if (wrap) {
+        const wrapRect = wrap.getBoundingClientRect();
+        const zielRect = ziel.getBoundingClientRect();
+        const delta = zielRect.left - wrapRect.left - 58; // Skala-Breite freilassen
+        wrap.scrollTo({ left: Math.max(0, wrap.scrollLeft + delta), behavior: 'smooth' });
+      }
+      // auch vertikal in Sicht bringen
+      const block = ziel.closest('.zeitachse-block');
+      if (block) {
+        const top = sprungZielTop(block);
+        const oben = window.scrollY;
+        const unten = oben + window.innerHeight - 120;
+        const blockTop = window.scrollY + block.getBoundingClientRect().top;
+        if (blockTop < oben + 140 || blockTop > unten) window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+      return;
+    }
+
+    // Normale Personen-Spalten: linke Kante ausrichten.
+    const rect = ziel.getBoundingClientRect();
+    const targetLeft = window.scrollX + rect.left - 12;
+    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    const targetTop = window.scrollY + rect.top - panelHoehe - 16;
+    // Horizontal nur wenn Seite wirklich horizontal scrollt; sonst nur vertikal.
+    const maxScrollX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    const left = Math.min(maxScrollX, Math.max(0, targetLeft));
+    window.scrollTo({ top: Math.max(0, targetTop), left, behavior: 'smooth' });
+  }
+
   function ganztagKarte(item, gradient) {
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
@@ -3167,8 +3360,14 @@
          ${vorbereitet.map((spalte) => `<div class="ganztag-zelle" style="--spalte:${spalte.index}">${spalte.ganztag}</div>`).join('')}`
       : '';
 
-    const kopfHtml = vorbereitet.map((spalte) => `<div class="spalten-kopf" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('');
-    return `<div class="zeitachse-block">
+    const kopfHtml = vorbereitet.map((spalte) => `<div class="spalten-kopf zeit-spalte-kopf" data-person-spalte="${spalte.index}" style="--spalte:${spalte.index}">${spalte.kopf}</div>`).join('');
+    const nav = spalten.length > 1 ? `<div class="personen-sprung-nav" aria-label="Personenspalten springen">
+      <button type="button" class="personen-sprung-btn" data-person-jump="-1" aria-label="Vorherige Person">‹</button>
+      <span class="personen-sprung-text">Personen</span>
+      <button type="button" class="personen-sprung-btn" data-person-jump="1" aria-label="Nächste Person">›</button>
+    </div>` : '';
+    return `<div class="zeitachse-block" data-personen-block="1">
+      ${nav}
       <div class="zeitachse-kopf-sticky"><div class="zeitachse-wrap zeitachse-wrap-kopf"><div class="zeitachse zeitachse-kopf-zeile" style="--spalten:${spalten.length}">
         <div class="skala-kopf" aria-hidden="true"></div>
         ${kopfHtml}
@@ -3230,6 +3429,7 @@
     renderNotices(pdfItems);
     const weekTermine = weekItems.filter((item) => item.source !== 'weg');
     elements.statusLine.textContent = `${weekTermine.length} ${weekTermine.length === 1 ? 'Termin' : 'Termine'} ${wochenLabel(wochenOffset())} · ${formatShortDate(monday)} – ${formatShortDate(sunday)} · ${filterDescription()}`;
+    const summary = renderSummaryHtml(weekItems);
 
     const tage = Array.from({ length: 7 }, (_, index) => {
       const date = addDays(monday, index);
@@ -3298,7 +3498,7 @@
     const mnsZeile = `<div class="pdf-kopf">MNS</div>${tage.map((tag, index) => `
       <div class="pdf-zelle" style="--spalte:${index}">${mnsKompaktHtml(tag.key, tag.date)}</div>`).join('')}`;
 
-    elements.content.innerHTML = `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten, pdfZeile + mnsZeile)}`;
+    elements.content.innerHTML = summary + `<div class="normal-ansicht"><div class="week-list">${normaleTage.join('')}</div></div>${zeitachseHtml(zeitSpalten, pdfZeile + mnsZeile)}`;
   }
 
   function personenTage() {
@@ -3434,7 +3634,8 @@
       : `für ${WEEKDAYS[tage[0].date.getDay()]}, ${formatShortDate(tage[0].date)} · nach Personen`;
     const alleTermine = alleItems.filter((item) => item.source !== 'weg');
     elements.statusLine.textContent = `${alleTermine.length} ${alleTermine.length === 1 ? 'Termin' : 'Termine'} ${bereich} · ${filterDescription()}`;
-    elements.content.innerHTML = tage.map((tag) => renderPersonenTag(tag)).join('');
+    const summary = renderSummaryHtml(alleItems);
+    elements.content.innerHTML = summary + tage.map((tag) => renderPersonenTag(tag)).join('');
   }
 
   function render() {
@@ -3454,8 +3655,10 @@
     aufklappbarkeitMarkieren();
     filterStickyOffsetAktualisieren();
     zeitachsenScrollSyncInit();
+    personSprungAktualisieren();
     const stickyNachlauf = () => {
       filterStickyOffsetAktualisieren();
+      personSprungAktualisieren();
       // Nach dem Layout (Sticky-Köpfe) die Zeitachsen-Kopfzeilen auf gleiche Höhe bringen.
       if (state.nachPersonen && elements.content) {
         elements.content.querySelectorAll('.zeitachse-block').forEach((block) => {
@@ -3645,8 +3848,22 @@
     }
   }
 
+  function refreshVonKlick(event) {
+    const refreshBtn = event.target.closest?.('[data-refresh-quellen]');
+    if (!refreshBtn) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const roh = refreshBtn.getAttribute('data-refresh-quellen') || '[]';
+    let quellen = [];
+    try { quellen = JSON.parse(roh); } catch (_) { quellen = []; }
+    const auswahl = { kalender: quellen.includes('kalender'), mnspro: quellen.includes('mnspro'), pdf: quellen.includes('pdf') };
+    aktualisieren({ auswahl });
+    return true;
+  }
+
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
+    if (refreshVonKlick(event)) return;
     const erneut = event.target.closest?.('[data-verbindung-retry]');
     if (erneut && elements.content.contains(erneut)) {
       event.preventDefault();
@@ -3671,6 +3888,7 @@
   function bindEvents() {
     elements.content.addEventListener('click', handleContentClick);
     elements.content.addEventListener('keydown', handleContentKeydown);
+    elements.quellenSection?.addEventListener('click', refreshVonKlick);
     elements.content.addEventListener('pointerdown', panStarten);
     elements.content.addEventListener('pointermove', panBewegen);
     elements.content.addEventListener('pointerup', panAufheben);
@@ -3681,7 +3899,7 @@
     window.addEventListener('pointercancel', zeigerEntfernen);
     window.addEventListener('resize', () => {
       clearTimeout(state.stickyTimer);
-      state.stickyTimer = setTimeout(filterStickyOffsetAktualisieren, 80);
+      state.stickyTimer = setTimeout(() => { filterStickyOffsetAktualisieren(); personSprungAktualisieren(); }, 80);
     });
     window.addEventListener('scroll', () => filterStickyOffsetAktualisieren(), { passive: true });
     elements.filterBar.addEventListener('click', handleFilterAction);
@@ -3731,6 +3949,8 @@
     if (elements.jumpStart) elements.jumpStart.addEventListener('click', scrollZumTagesanfang);
     if (elements.jumpNow) elements.jumpNow.addEventListener('click', scrollZumJetzt);
     if (elements.jumpEnd) elements.jumpEnd.addEventListener('click', scrollZumTagesende);
+    if (elements.personPrev) elements.personPrev.addEventListener('click', () => personSprung(-1));
+    if (elements.personNext) elements.personNext.addEventListener('click', () => personSprung(1));
 
     elements.installBtn.addEventListener('click', async () => {
       if (!state.installPrompt) return;
@@ -3929,6 +4149,13 @@
     elements.refreshMenuBtn.setAttribute('aria-expanded', offen ? 'true' : 'false');
   }
 
+  function miniRefreshButtons(disabled) {
+    document.querySelectorAll('[data-refresh-quellen]').forEach((btn) => {
+      btn.disabled = !!disabled;
+      btn.setAttribute('aria-busy', disabled ? 'true' : 'false');
+    });
+  }
+
   async function aktualisieren(optionen = {}) {
     const button = elements.refreshBtn;
     if (!button || button.disabled) return;
@@ -3944,6 +4171,7 @@
     ].filter(Boolean);
     refreshMenuSetzen(false);
     button.disabled = true;
+    miniRefreshButtons(true);
     const beschriftung = button.textContent;
     button.textContent = 'Aktualisiere …';
     try {
@@ -3958,24 +4186,24 @@
           const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (kalenderAntwort?.ok) { ok = true; namen.push('Kalender'); aktivitaet('Kalender geladen.'); }
-          else aktivitaet('Kalender konnte nicht geladen werden.');
+          if (kalenderAntwort?.ok) { ok = true; namen.push('Kalender'); versuchMerken('kalender', true); aktivitaet('Kalender geladen.'); }
+          else { versuchMerken('kalender', false); aktivitaet('Kalender konnte nicht geladen werden.'); }
         }
         if (auswahl.mnspro) {
           aktivitaet('Lade MNSpro …');
           const mnsproAntwort = await fetch('./api/refresh-mnspro?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (mnsproAntwort?.ok) { ok = true; namen.push('MNSpro'); aktivitaet('MNSpro geladen.'); }
-          else aktivitaet('MNSpro konnte nicht geladen werden.');
+          if (mnsproAntwort?.ok) { ok = true; namen.push('MNSpro'); versuchMerken('mnspro', true); aktivitaet('MNSpro geladen.'); }
+          else { versuchMerken('mnspro', false); aktivitaet('MNSpro konnte nicht geladen werden.'); }
         }
         if (auswahl.pdf) {
           aktivitaet('Lade Vertretungs-PDF (heute und morgen, wenn Werktag) …');
           const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
             method: 'POST', cache: 'no-cache'
           }).catch(() => null);
-          if (pdfAntwort?.ok) { ok = true; namen.push('Vertretungs-PDF (heute/morgen)'); aktivitaet('Vertretungs-PDF geladen/geprüft (heute/morgen, wenn Werktag).'); }
-          else aktivitaet('Vertretungs-PDF konnte nicht geladen werden.');
+          if (pdfAntwort?.ok) { ok = true; namen.push('Vertretungs-PDF (heute/morgen)'); versuchMerken('pdf', true); aktivitaet('Vertretungs-PDF geladen/geprüft (heute/morgen, wenn Werktag).'); }
+          else { versuchMerken('pdf', false); aktivitaet('Vertretungs-PDF konnte nicht geladen werden.'); }
         }
         if (ok) {
           aktivitaet(`Fertig. Neu geladen: ${namen.join(', ')}.`);
@@ -3983,6 +4211,8 @@
           toast('Ausgewählte Datenquellen neu eingelesen.');
           return;
         }
+        aktivitaet(`Fehlgeschlagen: ${gewaehlte.join(', ')} konnten nicht geladen werden.`);
+        await loadData(true);
         toast('Keine der ausgewählten Quellen konnte lokal aktualisiert werden.');
         return;
       }
@@ -4016,6 +4246,8 @@
       aktivitaet(`Abgleich wird gestartet (kompletter Import): ${gewaehlte.join(', ')} ausgewählt; remote werden Kalender, MNSpro und Vertretungs-PDF geprüft.`);
       if (!(await syncStarten(ziel))) {
         toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
+        versuchMerken('kalender', false); versuchMerken('mnspro', false); versuchMerken('pdf', false);
+        render();
         return;
       }
       localStorage.setItem(SYNC_START_KEY, String(Date.now()));
@@ -4035,6 +4267,7 @@
     } finally {
       button.disabled = false;
       button.textContent = beschriftung;
+      miniRefreshButtons(false);
     }
   }
 
