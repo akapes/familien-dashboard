@@ -287,6 +287,11 @@
       .test(String(item.title || ''));
   }
 
+  // Manche Termine sind per Fahrrad am schnellsten/gewünscht (z. B. Schwimmen).
+  function istFahrradTermin(item) {
+    return /schwimm/i.test(String(item?.title || ''));
+  }
+
   function istMusikKontext(item) {
     return /chor|stimm|probe[n]?\b|tutti|gesang|musik|gitarre|schlagzeug|klavier/i
       .test(String(item.title || ''));
@@ -572,8 +577,9 @@
   function fahrtZwischen(von, nach, person, date) {
     const richtung = nach.ort.typ === 'zuhause' ? 'heim' : (von.ort.typ === 'zuhause' ? 'hin' : 'weiter');
     // Ein als Fahrradziel markierter Termin macht auch die Wege dorthin und
-    // zurück zu festen Radfahrten.
-    const radMarkiert = Boolean(von.item?.rad || nach.item?.rad);
+    // zurück zu festen Radfahrten. Bestimmte externe Termine (z. B. Schwimmen)
+    // sind per Fahrrad schneller und werden ebenfalls als Radfahrt geplant.
+    const radMarkiert = Boolean(von.item?.rad || nach.item?.rad || istFahrradTermin(von.item) || istFahrradTermin(nach.item));
     const schulRoute = (von.ort.typ === 'zuhause' && nach.ort.typ === 'schule') ||
       (von.ort.typ === 'schule' && nach.ort.typ === 'zuhause');
     const externWechsel = von.ort.typ === 'extern' && nach.ort.typ === 'extern';
