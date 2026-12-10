@@ -3013,6 +3013,19 @@
     return true;
   }
 
+  function scrollZuElementZentriert(element) {
+    if (!element) return false;
+    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    const sichtbareHoehe = Math.max(120, window.innerHeight - panelHoehe);
+    const zielMitte = panelHoehe + sichtbareHoehe / 2;
+    const rect = element.getBoundingClientRect();
+    const elementMitte = rect.top + rect.height / 2;
+    const top = window.scrollY + (elementMitte - zielMitte);
+    const maxTop = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo({ top: Math.min(maxTop, Math.max(0, top)), behavior: 'smooth' });
+    return true;
+  }
+
   function scrollZumTagesanfang() {
     const ziele = [
       elements.content.querySelector('.view-day-head'),
@@ -3038,12 +3051,12 @@
   function scrollZumJetzt() {
     const linie = Array.from(elements.content.querySelectorAll('.jetzt-linie, .jetzt-marke, [data-jetzt-trenner]'))
       .find((el) => !el.hidden && el.getClientRects().length > 0);
-    if (linie) return scrollZuElement(linie);
+    if (linie) return scrollZuElementZentriert(linie);
     // Fallback: nächster aktueller/nächster Terminblock
     const kandidaten = Array.from(elements.content.querySelectorAll('[data-ende-zeit]'))
       .map((el) => ({ el, ende: Number(el.dataset.endeZeit) }))
       .filter((x) => Number.isFinite(x.ende) && x.ende >= Date.now());
-    if (kandidaten.length) return scrollZuElement(kandidaten[0].el);
+    if (kandidaten.length) return scrollZuElementZentriert(kandidaten[0].el);
     // Kein "Jetzt"/kein heutiger Termin: auf den Anfang des sichtbaren Bereichs.
     return scrollZumTagesanfang();
   }
