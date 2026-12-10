@@ -89,7 +89,10 @@
     syncCancel: document.getElementById('syncCancel'),
     syncError: document.getElementById('syncError'),
     syncSettingsBtn: document.getElementById('syncSettingsBtn'),
-    notifyBtn: document.getElementById('notifyBtn')
+    notifyBtn: document.getElementById('notifyBtn'),
+    jumpStart: document.getElementById('jumpStart'),
+    jumpNow: document.getElementById('jumpNow'),
+    jumpEnd: document.getElementById('jumpEnd')
   };
 
   const state = {
@@ -2990,6 +2993,61 @@
     else if (letzteZeit) letzteZeit.after(trenner);
   }
 
+  function sichtbareTagesBloecke() {
+    return Array.from(elements.content.querySelectorAll('.week-day, .person-day'));
+  }
+
+  function sprungZielTop(element) {
+    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    const dayHead = element.closest('.person-day')?.querySelector('.person-day-head')
+      || (element.classList && element.classList.contains('week-day') ? element.querySelector('.week-day-head') : null);
+    const dayHeadH = dayHead ? Math.ceil(dayHead.getBoundingClientRect().height || 0) : 0;
+    const extra = element.classList && element.classList.contains('view-day-head') ? 10 : 0;
+    return window.scrollY + element.getBoundingClientRect().top - panelHoehe - dayHeadH - 14 - extra;
+  }
+
+  function scrollZuElement(element) {
+    if (!element) return false;
+    const top = Math.max(0, sprungZielTop(element));
+    window.scrollTo({ top, behavior: 'smooth' });
+    return true;
+  }
+
+  function scrollZumTagesanfang() {
+    const ziele = [
+      elements.content.querySelector('.view-day-head'),
+      ...sichtbareTagesBloecke()
+    ].filter(Boolean);
+    if (ziele.length) return scrollZuElement(ziele[0]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
+  }
+
+  function scrollZumTagesende() {
+    const bloecke = sichtbareTagesBloecke();
+    const letzter = bloecke[bloecke.length - 1];
+    if (letzter) {
+      const bottom = window.scrollY + letzter.getBoundingClientRect().bottom - window.innerHeight + 96;
+      window.scrollTo({ top: Math.max(0, bottom), behavior: 'smooth' });
+      return true;
+    }
+    window.scrollTo({ top: Math.max(0, document.documentElement.scrollHeight - window.innerHeight), behavior: 'smooth' });
+    return true;
+  }
+
+  function scrollZumJetzt() {
+    const linie = Array.from(elements.content.querySelectorAll('.jetzt-linie, .jetzt-marke, [data-jetzt-trenner]'))
+      .find((el) => !el.hidden && el.getClientRects().length > 0);
+    if (linie) return scrollZuElement(linie);
+    // Fallback: nächster aktueller/nächster Terminblock
+    const kandidaten = Array.from(elements.content.querySelectorAll('[data-ende-zeit]'))
+      .map((el) => ({ el, ende: Number(el.dataset.endeZeit) }))
+      .filter((x) => Number.isFinite(x.ende) && x.ende >= Date.now());
+    if (kandidaten.length) return scrollZuElement(kandidaten[0].el);
+    // Kein "Jetzt"/kein heutiger Termin: auf den Anfang des sichtbaren Bereichs.
+    return scrollZumTagesanfang();
+  }
+
   function ganztagKarte(item, gradient) {
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
@@ -3647,6 +3705,10 @@
       erinnerungUiAktualisieren();
       elements.notifyBtn.addEventListener('click', erinnerungUmschalten);
     }
+
+    if (elements.jumpStart) elements.jumpStart.addEventListener('click', scrollZumTagesanfang);
+    if (elements.jumpNow) elements.jumpNow.addEventListener('click', scrollZumJetzt);
+    if (elements.jumpEnd) elements.jumpEnd.addEventListener('click', scrollZumTagesende);
 
     elements.installBtn.addEventListener('click', async () => {
       if (!state.installPrompt) return;

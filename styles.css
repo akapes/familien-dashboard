@@ -1396,6 +1396,36 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .verbindung-retry:hover,
 .verbindung-retry:focus-visible { background: rgba(255, 95, 109, .26); }
 
+/* Floating-Sprungknöpfe (Tagesanfang / Jetzt / Tagesende) */
+.sprung-nav {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sprung-btn {
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(27, 36, 57, .94);
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 22px rgba(5, 9, 20, .35);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.sprung-btn:active { transform: scale(.96); }
+.sprung-btn:focus-visible { outline: 2px solid rgba(124, 156, 255, .8); outline-offset: 2px; }
+
 /* Größere Displays */
 @media (min-width: 620px) {
   .app { padding-top: 26px; }
