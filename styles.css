@@ -140,6 +140,50 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   color: #bff3e4;
 }
 
+/* Aufklappbarer Aktualisieren-Button */
+.refresh-wrap { position: relative; display: inline-flex; align-items: stretch; }
+.refresh-wrap .refresh-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; }
+.refresh-menu-btn {
+  border: 1px solid var(--line);
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 9px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.refresh-menu-btn:active, .refresh-run-btn:active { transform: scale(.97); }
+.refresh-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  min-width: 240px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(19, 27, 48, .98);
+  box-shadow: 0 14px 30px rgba(5, 9, 20, .35);
+}
+.refresh-menu[hidden] { display: none; }
+.refresh-menu-title { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.refresh-option { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--text); }
+.refresh-option input { width: 16px; height: 16px; }
+.refresh-menu-actions { margin-top: 10px; }
+.refresh-run-btn {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(124, 156, 255, .16);
+  color: var(--text);
+  padding: 9px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.refresh-menu-hinweis { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
+
 /* Filterleiste */
 .filter-panel {
   position: sticky;

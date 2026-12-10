@@ -41,7 +41,19 @@
       </div>
 
       <div class="header-actions header-actions-unter">
-        <button id="refreshBtn" class="refresh-btn" type="button" title="Kalender und Vertretungen jetzt abrufen">↻ Aktualisieren</button>
+        <div class="refresh-wrap">
+          <button id="refreshBtn" class="refresh-btn" type="button" title="Ausgewählte Datenquellen aktualisieren">↻ Aktualisieren</button>
+          <button id="refreshMenuBtn" class="refresh-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="refreshMenu" title="Datenquellen auswählen" aria-label="Datenquellen auswählen">▾</button>
+          <div id="refreshMenu" class="refresh-menu" role="menu" hidden>
+            <p class="refresh-menu-title">Aktualisieren</p>
+            <label class="refresh-option"><input type="checkbox" name="refreshSource" value="kalender" checked> Kalender + MNSpro</label>
+            <label class="refresh-option"><input type="checkbox" name="refreshSource" value="pdf" checked> Vertretungs-PDF</label>
+            <div class="refresh-menu-actions">
+              <button id="refreshRunBtn" class="refresh-run-btn" type="button">Jetzt aktualisieren</button>
+            </div>
+            <p class="refresh-menu-hinweis">Auf GitHub Pages wird immer der komplette Abgleich gestartet.</p>
+          </div>
+        </div>
         <button id="notifyBtn" class="sync-settings-btn" type="button" title="Erinnerung 15 Minuten vor Anfahrt (nur solange die App geöffnet ist)" aria-label="Anfahrts-Erinnerungen" aria-pressed="false">🔔</button>
         <button id="syncSettingsBtn" class="sync-settings-btn" type="button" title="Abgleich-Adresse" aria-label="Abgleich-Adresse" hidden>⚙</button>
         <button id="installBtn" class="install-btn" type="button" hidden>Installieren</button>

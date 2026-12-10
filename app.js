@@ -92,7 +92,10 @@
     notifyBtn: document.getElementById('notifyBtn'),
     jumpStart: document.getElementById('jumpStart'),
     jumpNow: document.getElementById('jumpNow'),
-    jumpEnd: document.getElementById('jumpEnd')
+    jumpEnd: document.getElementById('jumpEnd'),
+    refreshMenuBtn: document.getElementById('refreshMenuBtn'),
+    refreshMenu: document.getElementById('refreshMenu'),
+    refreshRunBtn: document.getElementById('refreshRunBtn')
   };
 
   const state = {
@@ -3737,7 +3740,25 @@
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', filterStickyOffsetAktualisieren);
     }
-    if (elements.refreshBtn) elements.refreshBtn.addEventListener('click', aktualisieren);
+    if (elements.refreshBtn) elements.refreshBtn.addEventListener('click', () => aktualisieren());
+    if (elements.refreshMenuBtn) {
+      elements.refreshMenuBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        refreshMenuSetzen(!!elements.refreshMenu?.hidden);
+      });
+    }
+    if (elements.refreshRunBtn) {
+      elements.refreshRunBtn.addEventListener('click', () => aktualisieren());
+    }
+    document.addEventListener('click', (event) => {
+      if (!elements.refreshMenu || elements.refreshMenu.hidden) return;
+      if (elements.refreshMenu.contains(event.target) || elements.refreshMenuBtn?.contains(event.target)) return;
+      refreshMenuSetzen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') refreshMenuSetzen(false);
+    });
     if (elements.syncSettingsBtn) elements.syncSettingsBtn.addEventListener('click', () => syncAbfrage());
     if (elements.syncSave) elements.syncSave.addEventListener('click', syncSpeichern);
     if (elements.syncCancel) elements.syncCancel.addEventListener('click', () => syncPanelSchliessen(''));
@@ -3887,33 +3908,62 @@
     return false;
   }
 
-  async function aktualisieren() {
+  function refreshAuswahl() {
+    const auswahl = { kalender: true, pdf: true };
+    if (!elements.refreshMenu) return auswahl;
+    elements.refreshMenu.querySelectorAll('input[name="refreshSource"]').forEach((input) => {
+      auswahl[input.value] = !!input.checked;
+    });
+    return auswahl;
+  }
+
+  function refreshMenuSetzen(offen) {
+    if (!elements.refreshMenu || !elements.refreshMenuBtn) return;
+    elements.refreshMenu.hidden = !offen;
+    elements.refreshMenuBtn.setAttribute('aria-expanded', offen ? 'true' : 'false');
+  }
+
+  async function aktualisieren(optionen = {}) {
     const button = elements.refreshBtn;
     if (!button || button.disabled) return;
+    const auswahl = { ...refreshAuswahl(), ...(optionen.auswahl || {}) };
+    if (!auswahl.kalender && !auswahl.pdf) {
+      toast('Bitte mindestens eine Datenquelle auswählen.');
+      return;
+    }
+    refreshMenuSetzen(false);
     button.disabled = true;
     const beschriftung = button.textContent;
     button.textContent = 'Aktualisiere …';
     try {
-      // Lokaler Server (Entwicklung): Kalender, MNSpro und PDF direkt neu einlesen.
+      // Lokaler Server (Entwicklung): gewählte Quellen direkt neu einlesen.
       // Nacheinander, damit nicht zwei Verschlüsselungsläufe gleichzeitig schreiben.
       if (!statischeSeite()) {
-        aktivitaet('Lokal: Kalender/MNSpro werden neu eingelesen …');
-        const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
-          method: 'POST', cache: 'no-cache'
-        }).catch(() => null);
-        aktivitaet('Lokal: Vertretungs-PDF wird geholt/verarbeitet …');
-        const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
-          method: 'POST', cache: 'no-cache'
-        }).catch(() => null);
-        if (kalenderAntwort?.ok || pdfAntwort?.ok) {
-          aktivitaet(`Lokal: Daten neu eingelesen${kalenderAntwort?.ok ? ' (Kalender/MNSpro)' : ''}${pdfAntwort?.ok ? ' (PDF)' : ''}.`);
+        let ok = false;
+        if (auswahl.kalender) {
+          aktivitaet('Lokal: Kalender/MNSpro werden neu eingelesen …');
+          const kalenderAntwort = await fetch('./api/refresh-kalender?force=1', {
+            method: 'POST', cache: 'no-cache'
+          }).catch(() => null);
+          ok = ok || !!kalenderAntwort?.ok;
+        }
+        if (auswahl.pdf) {
+          aktivitaet('Lokal: Vertretungs-PDF wird geholt/verarbeitet …');
+          const pdfAntwort = await fetch('./api/refresh-pdf?force=1', {
+            method: 'POST', cache: 'no-cache'
+          }).catch(() => null);
+          ok = ok || !!pdfAntwort?.ok;
+        }
+        if (ok) {
+          aktivitaet(`Lokal: Daten neu eingelesen${auswahl.kalender ? ' (Kalender/MNSpro)' : ''}${auswahl.pdf ? ' (PDF)' : ''}.`);
           await loadData(true);
-          toast('Kalender, MNSpro und Vertretungs-PDF neu eingelesen.');
+          toast('Ausgewählte Datenquellen neu eingelesen.');
           return;
         }
       }
 
-      // GitHub Pages: denselben Lauf über den Google-Zeitgeber starten.
+      // GitHub Pages: der Remote-Lauf aktualisiert immer den kompletten Stand.
+      // (Einzelquellen ließen sich nur mit erweitertem Apps-Script/Workflow steuern.)
       let ziel = syncZiel();
       if (!ziel) {
         button.textContent = beschriftung;
@@ -3938,7 +3988,7 @@
 
       const vorher = await veroeffentlichterStand();
       button.textContent = 'Starte Abgleich …';
-      aktivitaet('Abgleich wird gestartet (Kalender/MNSpro/PDF) …');
+      aktivitaet('Abgleich wird gestartet (kompletter Import) …');
       if (!(await syncStarten(ziel))) {
         toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
         return;
