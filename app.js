@@ -3488,7 +3488,7 @@
         marken.push(`<div class="zeitachse-marke" style="top:${(minute - start) * PX_PRO_MINUTE}px">${stunde}:00</div>`);
       }
       if (jetztTop !== null) {
-        marken.push(`<div class="zeitachse-marke jetzt-marke" data-jetzt-start="${start}" data-jetzt-hoehe="${hoehe}" style="top:${jetztTop}px">Jetzt</div>`);
+        marken.push(`<div class="zeitachse-marke jetzt-marke" data-jetzt-start="${start}" data-jetzt-hoehe="${hoehe}" style="top:${jetztTop}px"><span class="jetzt-label">Jetzt</span></div>`);
       }
       achse = `<div class="skala" aria-hidden="true">${marken.join('')}</div>
         ${vorbereitet.map((spalte) => `<div class="spalten-zeit" style="--spalte:${spalte.index}">${spalte.heute && jetztTop !== null

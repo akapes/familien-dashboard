@@ -1053,7 +1053,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: sticky;
   left: 0;
   z-index: 6;
-  background: rgba(15, 21, 38, .98);
+  background: #0f1526;
+  box-shadow: 8px 0 0 #0f1526;
 }
 .skala {
   position: sticky;
@@ -1061,13 +1062,15 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   z-index: 5;
   background: #0f1526;
   height: var(--achsen-hoehe);
+  box-shadow: 8px 0 0 #0f1526;
 }
 .ganztag-kopf,
 .pdf-kopf {
   position: sticky;
   left: 0;
   z-index: 4;
-  background: rgba(15, 21, 38, .98);
+  background: #0f1526;
+  box-shadow: 8px 0 0 #0f1526;
 }
 .spalten-kopf {
   display: flex;
@@ -1149,9 +1152,18 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 /* Markiert die aktuelle Uhrzeit; die Karten liegen darüber und bleiben ungestört. */
 .zeitachse-marke.jetzt-marke {
-  border-top-color: rgba(255, 95, 109, .8);
+  border-top: 0;
   color: #ff9ba4;
   font-weight: 800;
+  z-index: 2;
+}
+.zeitachse-marke.jetzt-marke .jetzt-label {
+  display: inline-block;
+  background: #0f1526;
+  padding: 0 4px 0 0;
+  line-height: 1.1;
+  position: relative;
+  top: -1px;
 }
 .spalten-zeit {
   position: relative;
@@ -1163,7 +1175,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: absolute;
   left: -1px;
   right: -1px;
-  z-index: 0;
+  z-index: 1;
   height: 0;
   border-top: 2px solid rgba(255, 95, 109, .75);
   box-shadow: 0 0 7px rgba(255, 95, 109, .35);
