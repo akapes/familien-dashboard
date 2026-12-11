@@ -1617,3 +1617,17 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 @media (max-width: 700px) {
   .personen-sprung-nav-float { right: calc(10px + env(safe-area-inset-right, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Status pro Tag / Woche */
+.tag-status-panel { margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: rgba(255,255,255,0.025); display:grid; gap:8px; }
+.tag-status-panel.ist-kompakt { padding: 8px 9px; gap: 6px; }
+.tag-status-kopf { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+.quellen-kopf-titel { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.quellen-kopf-hinweis { color: var(--muted-2); font-size: 11px; }
+.summary-panel-inline { margin: 0; padding: 0; border: 0; background: transparent; }
+.tag-status-panel .quelle-zeile { padding: 7px 9px; }
+.tag-status-panel.ist-kompakt .quelle-text { font-size: 11.5px; line-height: 1.35; }
+.tag-status-panel.ist-kompakt .mini-refresh { width: 26px; height: 26px; }
+.tag-status-zelle { min-width: 0; }
+.tag-status-zelle .tag-status-panel { margin: 0; }
+.quellen-panel-global { gap: 10px; }
