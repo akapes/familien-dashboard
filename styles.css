@@ -1048,7 +1048,27 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 @media (prefers-reduced-motion: reduce) {
   .spalten-eintreten .zeitachse > *, .spalten-eintreten .timeline-item { animation: none; }
 }
-.skala-kopf { min-height: 34px; }
+.skala-kopf {
+  min-height: 34px;
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  background: rgba(15, 21, 38, .98);
+}
+.skala {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  background: #0f1526;
+  height: var(--achsen-hoehe);
+}
+.ganztag-kopf,
+.pdf-kopf {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: rgba(15, 21, 38, .98);
+}
 .spalten-kopf {
   display: flex;
   align-items: center;
@@ -1115,7 +1135,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   background: var(--person-gradient, var(--accent));
 }
 .ganztag-item.is-cancelled { opacity: .55; }
-.skala { position: relative; height: var(--achsen-hoehe); }
+/* .skala Höhe siehe sticky-Regel */
 .zeitachse-marke {
   position: absolute;
   left: 0;
@@ -1468,6 +1488,10 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   -webkit-backdrop-filter: blur(8px);
 }
 .sprung-btn:active { transform: scale(.96); }
+.sprung-btn:disabled,
+.sprung-btn.is-disabled { opacity: .35; cursor: default; box-shadow: none; filter: grayscale(.3); }
+.sprung-btn:disabled:active,
+.sprung-btn.is-disabled:active { transform: none; }
 .sprung-btn:focus-visible { outline: 2px solid rgba(124, 156, 255, .8); outline-offset: 2px; }
 
 /* Größere Displays */

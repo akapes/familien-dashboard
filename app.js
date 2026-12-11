@@ -2515,6 +2515,8 @@
             other.scrollLeft = left;
             other.dataset.syncing = '0';
           });
+          clearTimeout(state.personSprungTimer);
+          state.personSprungTimer = setTimeout(personSprungAktualisieren, 80);
         }, { passive: true });
       });
     });
@@ -3232,35 +3234,17 @@
     return { typ: '', ziele: [] };
   }
 
-  function hatNebeneinanderPersonen() {
-    const { typ, ziele } = personSprungZiele();
-    if (ziele.length < 2) return false;
-    if (typ === 'zeit') return true;
-    const tops = ziele.map((c) => Math.round(c.getBoundingClientRect().top));
-    return tops.some((t, i) => tops.some((t2, j) => i !== j && Math.abs(t - t2) < 40));
-  }
-
-  function personSprungAktualisieren() {
-    const nav = elements.personenSprungNav;
-    if (!nav) return;
-    const zeigen = state.nachPersonen && hatNebeneinanderPersonen();
-    nav.hidden = !zeigen;
-  }
-
-  function personSprung(richtung) {
-    // Bei mehreren Tagesblöcken den nehmen, der gerade im Sichtbereich ist.
+  function personSprungKontext() {
     const bloecke = Array.from(elements.content.querySelectorAll('.zeitachse-block[data-personen-block], .person-day'));
     let bereich = document;
     if (bloecke.length > 1) {
       const oben = window.scrollY + 120;
-      const unten = window.scrollY + window.innerHeight * 0.6;
       let besterBlock = null;
       let besterDist = Infinity;
       bloecke.forEach((block) => {
         const r = block.getBoundingClientRect();
         const top = window.scrollY + r.top;
-        const bottom = top + r.height;
-        const sichtbar = Math.max(0, Math.min(window.scrollY + window.innerHeight, bottom) - Math.max(window.scrollY, top));
+        const sichtbar = Math.max(0, Math.min(window.scrollY + window.innerHeight, top + r.height) - Math.max(window.scrollY, top));
         const dist = Math.abs((top + Math.min(r.height, 300)) - oben);
         const score = sichtbar > 60 ? dist : dist + 100000;
         if (score < besterDist) { besterDist = score; besterBlock = block; }
@@ -3280,19 +3264,63 @@
       const global = personSprungZiele();
       typ = global.typ; ziele = global.ziele;
     }
-    if (ziele.length < 2) return;
-
-    const ankerLinks = typ === 'zeit' ? 60 : 12; // Skala-Breite freilassen
+    if (ziele.length < 2) return null;
+    // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap)
+    const ankerLinks = typ === 'zeit' ? 60 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {
       const d = Math.abs(el.getBoundingClientRect().left - ankerLinks);
       if (d < bester) { bester = d; aktiv = index; }
     });
-    const aktuellerLeft = ziele[aktiv].getBoundingClientRect().left;
+    // Wenn die aktuelle Spalte deutlich nach links/rechts verschoben ist,
+    // zählt sie trotzdem als aktuelle Ausrichtung (kein "Zwischenstand").
+    const left = ziele[aktiv].getBoundingClientRect().left;
+    if (left < ankerLinks - 40 && aktiv < ziele.length - 1) aktiv = aktiv; // bleibt, Zielberechnung nutzt Richtung
+    return { typ, ziele, bereich, aktiv, ankerLinks };
+  }
+
+  function hatNebeneinanderPersonen() {
+    const { typ, ziele } = personSprungZiele();
+    if (ziele.length < 2) return false;
+    if (typ === 'zeit') return true;
+    const tops = ziele.map((c) => Math.round(c.getBoundingClientRect().top));
+    return tops.some((t, i) => tops.some((t2, j) => i !== j && Math.abs(t - t2) < 40));
+  }
+
+  function personSprungAktualisieren() {
+    const nav = elements.personenSprungNav;
+    if (!nav) return;
+    const zeigen = state.nachPersonen && hatNebeneinanderPersonen();
+    nav.hidden = !zeigen;
+    if (!zeigen) return;
+    const kontext = personSprungKontext();
+    const aktiv = kontext ? kontext.aktiv : 0;
+    const max = kontext ? kontext.ziele.length - 1 : 0;
+    if (elements.personPrev) {
+      const disabled = aktiv <= 0;
+      elements.personPrev.disabled = disabled;
+      elements.personPrev.setAttribute('aria-disabled', String(disabled));
+      elements.personPrev.classList.toggle('is-disabled', disabled);
+    }
+    if (elements.personNext) {
+      const disabled = aktiv >= max;
+      elements.personNext.disabled = disabled;
+      elements.personNext.setAttribute('aria-disabled', String(disabled));
+      elements.personNext.classList.toggle('is-disabled', disabled);
+    }
+  }
+
+  function personSprung(richtung) {
+    const kontext = personSprungKontext();
+    if (!kontext) return;
+    const { typ, ziele, bereich, aktiv, ankerLinks } = kontext;
+
     let zielIndex = aktiv + richtung;
-    if (richtung > 0 && aktuellerLeft < ankerLinks - 40) zielIndex = aktiv;
-    if (richtung < 0 && aktuellerLeft > ankerLinks + 40) zielIndex = aktiv;
+    const aktuellerLeft = ziele[aktiv].getBoundingClientRect().left;
+    // Wenn aktuelle Spalte nicht sauber am Anker ausgerichtet ist, erst genau ausrichten.
+    if (richtung > 0 && aktuellerLeft < ankerLinks - 30) zielIndex = aktiv;
+    if (richtung < 0 && aktuellerLeft > ankerLinks + 30) zielIndex = aktiv;
     zielIndex = Math.max(0, Math.min(ziele.length - 1, zielIndex));
     const ziel = ziele[zielIndex];
     if (!ziel) return;
@@ -3304,20 +3332,24 @@
       if (scroller) {
         const wrapRect = scroller.getBoundingClientRect();
         const zielRect = ziel.getBoundingClientRect();
+        // Exakt: linke Kante der Zielperson direkt neben die fixierte Zeitleiste setzen.
         const delta = zielRect.left - wrapRect.left - ankerLinks;
         const left = Math.max(0, scroller.scrollLeft + delta);
         wraps.forEach((wrap) => wrap.scrollTo({ left, behavior: 'smooth' }));
         if (!wraps.length) scroller.scrollTo({ left, behavior: 'smooth' });
+        // Nach dem Scroll Zustand (disabled) aktualisieren.
+        setTimeout(personSprungAktualisieren, 220);
       }
       return;
     }
 
     // Normale Personen-Spalten: linke Kante ausrichten.
     const rect = ziel.getBoundingClientRect();
-    const targetLeft = window.scrollX + rect.left - 12;
+    const targetLeft = window.scrollX + rect.left - ankerLinks;
     const maxScrollX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
     const left = Math.min(maxScrollX, Math.max(0, targetLeft));
     window.scrollTo({ top: window.scrollY, left, behavior: 'smooth' });
+    setTimeout(personSprungAktualisieren, 220);
   }
 
   function ganztagKarte(item, gradient) {
