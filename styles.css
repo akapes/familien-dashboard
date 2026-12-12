@@ -1001,7 +1001,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .zeitachse-wrap::-webkit-scrollbar { display: none; }
 .zeitachse-wrap.ist-pan { cursor: grabbing; }
-.zeitachse-block { overflow: visible; }
+.zeitachse-block { overflow: visible; background: #0f1526; }
 .zeitachse-kopf-sticky {
   position: -webkit-sticky;
   position: sticky;
@@ -1019,17 +1019,19 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; }
 .zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
 .zeitachse-kopf-zeile { align-items: stretch; }
+.zeitachse-kopf-zeile .spalten-kopf { align-self: stretch; }
 .zeitachse {
   display: grid;
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
   column-gap: 8px;
-  row-gap: 2px;
+  row-gap: 0;
   align-items: start;
   /* Nur die Tabelle zoomt – der Rest der Seite bleibt unverändert. */
   width: calc(100% / var(--ui-zoom, 1));
   zoom: var(--ui-zoom, 1);
   min-width: calc(52px + var(--spalten) * 146px);
   overflow: visible;
+  background: #0f1526;
 }
 .person-column { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: visible; }
 
@@ -1054,7 +1056,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   animation: spalte-eintreten .6s cubic-bezier(.2, .75, .2, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .spalten-eintreten .zeitachse > *, .spalten-eintreten .timeline-item { animation: none; }
+  .spalten-eintreten .zeitachse > *, .spalten-eintreten .spalten-zeit .week-item,
+  .spalten-eintreten .ganztag-zelle > *, .spalten-eintreten .pdf-zelle > * { animation: none; }
 }
 .skala-kopf {
   min-height: 34px;
@@ -1091,33 +1094,48 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-height: 34px;
-  padding: 5px 8px;
+  padding: 4px 7px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: rgba(27, 36, 57, .96);
+  overflow: hidden;
+}
+.spalten-kopf .person-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spalten-kopf .week-day-count {
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .ganztag-kopf {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-right: 4px;
+  padding: 4px 4px 4px 0;
   color: var(--muted-2);
   font-size: 10px;
-  align-self: center;
+  align-self: stretch;
+  background: #0f1526;
 }
-.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; align-self: center; }
+.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 4px 0; align-self: stretch; background: #0f1526; }
 .pdf-kopf {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-right: 4px;
+  padding: 4px 4px 4px 0;
   color: var(--muted-2);
   font-size: 10px;
-  align-self: center;
+  align-self: stretch;
+  background: #0f1526;
 }
-.pdf-zelle { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; min-height: 20px; align-self: center; }
+.pdf-zelle { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; min-height: 20px; padding: 4px 0; align-self: stretch; background: #0f1526; }
 .pdf-status-kompakt {
   display: inline-flex;
   align-items: center;

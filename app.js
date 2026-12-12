@@ -3275,8 +3275,8 @@
       typ = global.typ; ziele = global.ziele;
     }
     if (ziele.length < 2) return null;
-    // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + 14px Luft)
-    const ankerLinks = typ === 'zeit' ? 74 : 12;
+    // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + Luft)
+    const ankerLinks = typ === 'zeit' ? 80 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {
@@ -3350,15 +3350,21 @@
     const wraps = scroller.closest('.zeitachse-block')?.querySelectorAll('.zeitachse-wrap');
     const alle = (wraps && wraps.length) ? Array.from(wraps) : [scroller];
     // Programmatischer Smooth-Scroll: Sync-Handler kurz sperren, sonst zittert es.
-    state.personSprungProgrammatischBis = Date.now() + 450;
+    state.personSprungProgrammatischBis = Date.now() + 600;
     alle.forEach((wrap) => { wrap.dataset.syncing = '1'; });
     alle.forEach((wrap) => wrap.scrollTo({ left: ziel, behavior: 'smooth' }));
     clearTimeout(state.personSprungTimer);
-    state.personSprungTimer = setTimeout(() => {
+    let erledigt = false;
+    const fertig = () => {
+      if (erledigt) return;
+      erledigt = true;
+      scroller.removeEventListener('scrollend', fertig);
       alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
       state.personSprungProgrammatischBis = 0;
       personSprungAktualisieren();
-    }, 420);
+    };
+    scroller.addEventListener('scrollend', fertig, { once: true });
+    state.personSprungTimer = setTimeout(fertig, 450);
   }
 
   function personSprung(richtung) {
