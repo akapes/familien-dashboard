@@ -2443,7 +2443,8 @@
     // Spalten-/Personenköpfe darunter kleben dürfen.
     const hoehe = Math.ceil(panel.getBoundingClientRect().height || panel.offsetHeight || 0);
     if (hoehe < 20) return;
-    const top = hoehe + 8;
+    // 1px Überlappung: sonst bleibt ein durchscheinender Spalt zwischen Filter und Tageskopf.
+    const top = Math.max(0, hoehe - 1);
     document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
     // In "Nach Personen" klebt zusätzlich der Tageskopf; Spaltenköpfe müssen darunter bleiben.
     let dayH = 0;
@@ -2480,10 +2481,10 @@
           const offTop = `${top + h}px`;
           // Personen-Spaltenköpfe (Liste) und Zeitachsen-Kopf (Zeitansicht) unter dem Tageskopf kleben.
           day.querySelectorAll('.person-column-head, .zeitachse-kopf-sticky').forEach((el) => {
-            if (el.style.position === 'sticky' && el.style.top === offTop && el.style.zIndex === '17') return;
+            if (el.style.position === 'sticky' && el.style.top === offTop && el.style.zIndex === '60') return;
             el.style.position = 'sticky';
             el.style.top = offTop;
-            el.style.zIndex = '17';
+            el.style.zIndex = '60';
           });
         });
       } else {
@@ -3276,7 +3277,7 @@
     }
     if (ziele.length < 2) return null;
     // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + Luft)
-    const ankerLinks = typ === 'zeit' ? 80 : 12;
+    const ankerLinks = typ === 'zeit' ? 88 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {

@@ -188,7 +188,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .filter-panel {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 90;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -873,7 +873,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 14;
+  z-index: 60;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -885,6 +885,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   border-radius: 14px 14px 0 0;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 9px 0 #1b2439;
 }
 .week-day.is-today .week-day-head {
   background: linear-gradient(135deg, rgba(40, 52, 86, .96), rgba(27, 36, 57, .96) 60%);
@@ -898,7 +899,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 15;
+  z-index: 60;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -954,16 +955,16 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 18;
+  z-index: 70;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   margin: 0 -2px 9px;
   padding: 8px 4px;
-  background: rgba(15, 21, 38, .96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: #0f1526;
+  /* deckt den 9px-Rand unter dem fixierten Kopf ab (kein Durchscheinen) */
+  box-shadow: 0 9px 0 #0f1526;
 }
 .person-day-name { font-size: 15px; font-weight: 800; }
 .people-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); align-items: start; overflow: visible; }
@@ -972,7 +973,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
-  z-index: 17;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -984,6 +985,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   border-radius: 14px 14px 0 0;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  /* deckt den 9px-Rand unter dem fixierten Kopf ab (kein Durchscheinen) */
+  box-shadow: 0 9px 0 #1b2439;
 }
 .person-entry-date { margin-bottom: 2px; color: var(--muted-2); font-size: 10.5px; }
 
@@ -1006,7 +1009,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 30;
+  z-index: 60;
   background: rgba(15, 21, 38, .98);
   padding: 2px 0 2px;
   margin: 0;
@@ -1014,7 +1017,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .person-day .zeitachse-kopf-sticky {
   top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
-  z-index: 30;
+  z-index: 60;
 }
 .zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; }
 .zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
