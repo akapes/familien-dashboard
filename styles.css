@@ -1008,8 +1008,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   top: var(--filter-sticky-top, 150px);
   z-index: 30;
   background: rgba(15, 21, 38, .98);
-  padding: 4px 0 6px;
-  margin: 0 0 2px;
+  padding: 2px 0 2px;
+  margin: 0;
   border-bottom: 1px solid rgba(44, 58, 85, .35);
 }
 .person-day .zeitachse-kopf-sticky {
@@ -1022,7 +1022,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .zeitachse {
   display: grid;
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 2px;
   align-items: start;
   /* Nur die Tabelle zoomt – der Rest der Seite bleibt unverändert. */
   width: calc(100% / var(--ui-zoom, 1));
@@ -1104,8 +1105,9 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   padding-right: 4px;
   color: var(--muted-2);
   font-size: 10px;
+  align-self: center;
 }
-.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; }
+.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; align-self: center; }
 .pdf-kopf {
   display: flex;
   align-items: center;
@@ -1113,8 +1115,9 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   padding-right: 4px;
   color: var(--muted-2);
   font-size: 10px;
+  align-self: center;
 }
-.pdf-zelle { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; min-height: 20px; }
+.pdf-zelle { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; min-height: 20px; align-self: center; }
 .pdf-status-kompakt {
   display: inline-flex;
   align-items: center;
