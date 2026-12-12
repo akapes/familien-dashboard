@@ -1006,7 +1006,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: -webkit-sticky;
   position: sticky;
   top: var(--filter-sticky-top, 150px);
-  z-index: 15;
+  z-index: 30;
   background: rgba(15, 21, 38, .98);
   padding: 4px 0 6px;
   margin: 0 0 2px;
@@ -1014,7 +1014,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .person-day .zeitachse-kopf-sticky {
   top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
-  z-index: 17;
+  z-index: 30;
 }
 .zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; }
 .zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
@@ -1042,7 +1042,14 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   animation: spalte-eintreten calc(1s - var(--spalte, 0) * 0.12s)
     cubic-bezier(.2, .75, .2, 1) calc(var(--spalte, 0) * 0.12s) both;
 }
-.spalten-eintreten .timeline-item {
+/* Sticky Kopfzeile nicht animieren: sonst "zittert" sie beim Laden/Rendern. */
+.spalten-eintreten .zeitachse-kopf-sticky,
+.spalten-eintreten .zeitachse-kopf-sticky .zeitachse > * {
+  animation: none !important;
+}
+.spalten-eintreten .spalten-zeit .week-item,
+.spalten-eintreten .ganztag-zelle > *,
+.spalten-eintreten .pdf-zelle > * {
   animation: spalte-eintreten .6s cubic-bezier(.2, .75, .2, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1052,14 +1059,14 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   min-height: 34px;
   position: sticky;
   left: 0;
-  z-index: 6;
+  z-index: 20;
   background: #0f1526;
   box-shadow: 8px 0 0 #0f1526;
 }
 .skala {
   position: sticky;
   left: 0;
-  z-index: 5;
+  z-index: 20;
   background: #0f1526;
   height: var(--achsen-hoehe);
   box-shadow: 8px 0 0 #0f1526;
@@ -1068,9 +1075,16 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .pdf-kopf {
   position: sticky;
   left: 0;
-  z-index: 4;
+  z-index: 20;
   background: #0f1526;
   box-shadow: 8px 0 0 #0f1526;
+}
+.spalten-kopf,
+.spalten-zeit,
+.ganztag-zelle,
+.pdf-zelle {
+  position: relative;
+  z-index: 1;
 }
 .spalten-kopf {
   display: flex;

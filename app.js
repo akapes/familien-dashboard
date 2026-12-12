@@ -2461,7 +2461,9 @@
       state.personDayHeadH = 0;
       dayH = 0;
     }
-    document.documentElement.style.setProperty('--person-day-head-h', `${dayH}px`);
+    const prevDayH = document.documentElement.style.getPropertyValue('--person-day-head-h');
+    const nextDayH = `${dayH}px`;
+    if (prevDayH !== nextDayH) document.documentElement.style.setProperty('--person-day-head-h', nextDayH);
     // Direkt setzen als Fallback (falls CSS-Variable/Calc auf dem Gerät zickt).
     if (elements.content) {
       const basisTop = `${top}px`;
@@ -3809,24 +3811,35 @@
     filterStickyOffsetAktualisieren();
     zeitachsenScrollSyncInit();
     personSprungAktualisieren();
-    const stickyNachlauf = () => {
+    const stickyNachlauf = (nurMessen = false) => {
       filterStickyOffsetAktualisieren();
-      personSprungAktualisieren();
-      // Nach dem Layout (Sticky-Köpfe) die Zeitachsen-Kopfzeilen auf gleiche Höhe bringen.
+      // Nach dem Layout die Zeitachsen-Kopfzeilen auf gleiche Höhe bringen.
+      // Nur erhöhen, nie zwischendurch leeren (sonst sichtbares Zittern).
       if (state.nachPersonen && elements.content) {
+        let changed = false;
         elements.content.querySelectorAll('.zeitachse-block').forEach((block) => {
           const heads = Array.from(block.querySelectorAll('.zeitachse-kopf-zeile > .zeit-spalte-kopf'));
-          heads.forEach((h) => { h.style.minHeight = ''; });
+          if (!heads.length) return;
           let max = 0;
           heads.forEach((h) => { max = Math.max(max, Math.ceil(h.getBoundingClientRect().height || 0)); });
-          if (max > 0) heads.forEach((h) => { h.style.minHeight = `${max}px`; });
+          if (max <= 0) return;
+          const next = `${max}px`;
+          heads.forEach((h) => {
+            if (h.style.minHeight === next) return;
+            // Nur setzen, wenn dadurch nicht kleiner als aktuelle natürliche Höhe.
+            const aktuell = Math.ceil(h.getBoundingClientRect().height || 0);
+            if (aktuell > max) return;
+            h.style.minHeight = next;
+            changed = true;
+          });
         });
-        filterStickyOffsetAktualisieren();
+        if (changed && !nurMessen) filterStickyOffsetAktualisieren();
       }
+      personSprungAktualisieren();
     };
-    requestAnimationFrame(stickyNachlauf);
-    setTimeout(stickyNachlauf, 120);
-    setTimeout(stickyNachlauf, 500);
+    // Einmal nach Layout, einmal nach Fonts/Spätlayout. Keine Schleife, keine Zwischen-Leerung.
+    requestAnimationFrame(() => stickyNachlauf(false));
+    setTimeout(() => stickyNachlauf(false), 350);
   }
 
   /* ---------- Initialisierung ---------- */
