@@ -3275,8 +3275,8 @@
       typ = global.typ; ziele = global.ziele;
     }
     if (ziele.length < 2) return null;
-    // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap)
-    const ankerLinks = typ === 'zeit' ? 60 : 12;
+    // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + 8px Luft)
+    const ankerLinks = typ === 'zeit' ? 68 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {
