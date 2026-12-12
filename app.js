@@ -2478,14 +2478,21 @@
           const offTop = `${top + h}px`;
           // Personen-Spaltenköpfe (Liste) und Zeitachsen-Kopf (Zeitansicht) unter dem Tageskopf kleben.
           day.querySelectorAll('.person-column-head, .zeitachse-kopf-sticky').forEach((el) => {
+            if (el.style.position === 'sticky' && el.style.top === offTop && el.style.zIndex === '17') return;
             el.style.position = 'sticky';
             el.style.top = offTop;
             el.style.zIndex = '17';
           });
         });
       } else {
-        elements.content.querySelectorAll('.person-column-head').forEach((el) => { el.style.top = basisTop; el.style.zIndex = ''; el.style.position = ''; });
-        elements.content.querySelectorAll('.zeitachse-kopf-sticky').forEach((el) => { el.style.top = basisTop; el.style.zIndex = ''; el.style.position = ''; });
+        elements.content.querySelectorAll('.person-column-head').forEach((el) => {
+          if (!el.style.position && !el.style.top) return;
+          el.style.top = ''; el.style.zIndex = ''; el.style.position = '';
+        });
+        elements.content.querySelectorAll('.zeitachse-kopf-sticky').forEach((el) => {
+          if (!el.style.position && !el.style.top) return;
+          el.style.top = ''; el.style.zIndex = ''; el.style.position = '';
+        });
       }
     }
   }
@@ -2507,16 +2514,17 @@
         wrap.dataset.syncBound = '1';
         wrap.addEventListener('scroll', () => {
           if (wrap.dataset.syncing === '1') return;
+          if (state.personSprungProgrammatischBis && Date.now() < state.personSprungProgrammatischBis) return;
           const left = wrap.scrollLeft;
           wraps.forEach((other) => {
             if (other === wrap) return;
-            if (other.scrollLeft === left) return;
+            if (Math.abs(other.scrollLeft - left) < 1) return;
             other.dataset.syncing = '1';
             other.scrollLeft = left;
             other.dataset.syncing = '0';
           });
           clearTimeout(state.personSprungTimer);
-          state.personSprungTimer = setTimeout(personSprungAktualisieren, 80);
+          state.personSprungTimer = setTimeout(personSprungAktualisieren, 120);
         }, { passive: true });
       });
     });
@@ -3297,7 +3305,13 @@
   function hatNebeneinanderPersonen() {
     const { typ, ziele } = personSprungZiele();
     if (ziele.length < 2) return false;
-    if (typ === 'zeit') return true;
+    if (typ === 'zeit') {
+      // Nur anzeigen, wenn horizontal wirklich gescrollt werden kann.
+      const block = ziele[0] && ziele[0].closest('.zeitachse-block');
+      const scroller = block ? block.querySelector('.zeitachse-wrap-body') || block.querySelector('.zeitachse-wrap') : null;
+      if (scroller) return scroller.scrollWidth - scroller.clientWidth > 8;
+      return true;
+    }
     const tops = ziele.map((c) => Math.round(c.getBoundingClientRect().top));
     return tops.some((t, i) => tops.some((t2, j) => i !== j && Math.abs(t - t2) < 40));
   }
@@ -3310,24 +3324,20 @@
     if (!zeigen) return;
     const kontext = personSprungKontext();
     if (!kontext) return;
-    const { aktiv, ziele, ankerLinks, scrollLeft, maxScroll } = kontext;
-    const amAnfang = aktiv <= 0 && scrollLeft <= 2;
-    // Ende erst, wenn wirklich nicht mehr nach rechts gescrollt werden kann.
-    // (Letzte Spalte darf noch bis maxScroll "einrasten", auch wenn sie schon aktiv ist.)
-    const amEnde = scrollLeft >= maxScroll - 2;
-    // Wenn letzte Spalte schon am Anker ausgerichtet ist, ebenfalls Ende.
-    const letzte = ziele[ziele.length - 1];
-    const letzteAmAnker = letzte && Math.abs(letzte.getBoundingClientRect().left - ankerLinks) <= 4;
-    const ende = amEnde || (aktiv >= ziele.length - 1 && letzteAmAnker);
+    const { scrollLeft, maxScroll } = kontext;
+    // Nur der echte Scroll-Rand zählt. So kann die letzte Person immer bis ganz nach rechts
+    // "einrasten" und der Button bleibt nutzbar, solange noch Scroll-Raum da ist.
+    const amAnfang = scrollLeft <= 2;
+    const amEnde = maxScroll <= 2 || scrollLeft >= maxScroll - 2;
     if (elements.personPrev) {
       elements.personPrev.disabled = amAnfang;
       elements.personPrev.setAttribute('aria-disabled', String(amAnfang));
       elements.personPrev.classList.toggle('is-disabled', amAnfang);
     }
     if (elements.personNext) {
-      elements.personNext.disabled = ende;
-      elements.personNext.setAttribute('aria-disabled', String(ende));
-      elements.personNext.classList.toggle('is-disabled', ende);
+      elements.personNext.disabled = amEnde;
+      elements.personNext.setAttribute('aria-disabled', String(amEnde));
+      elements.personNext.classList.toggle('is-disabled', amEnde);
     }
   }
 
@@ -3336,48 +3346,49 @@
     const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
     const ziel = Math.min(max, Math.max(0, left));
     const wraps = scroller.closest('.zeitachse-block')?.querySelectorAll('.zeitachse-wrap');
-    if (wraps && wraps.length) {
-      wraps.forEach((wrap) => wrap.scrollTo({ left: ziel, behavior: 'smooth' }));
-    } else {
-      scroller.scrollTo({ left: ziel, behavior: 'smooth' });
-    }
+    const alle = (wraps && wraps.length) ? Array.from(wraps) : [scroller];
+    // Programmatischer Smooth-Scroll: Sync-Handler kurz sperren, sonst zittert es.
+    state.personSprungProgrammatischBis = Date.now() + 450;
+    alle.forEach((wrap) => { wrap.dataset.syncing = '1'; });
+    alle.forEach((wrap) => wrap.scrollTo({ left: ziel, behavior: 'smooth' }));
     clearTimeout(state.personSprungTimer);
-    state.personSprungTimer = setTimeout(personSprungAktualisieren, 260);
+    state.personSprungTimer = setTimeout(() => {
+      alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
+      state.personSprungProgrammatischBis = 0;
+      personSprungAktualisieren();
+    }, 420);
   }
 
   function personSprung(richtung) {
     const kontext = personSprungKontext();
     if (!kontext) return;
-    const { typ, ziele, bereich, aktiv, ankerLinks, scroller, maxScroll, scrollLeft } = kontext;
+    const { typ, ziele, bereich, aktiv, ankerLinks, scroller, maxScroll } = kontext;
 
-    const aktuellerLeft = ziele[aktiv].getBoundingClientRect().left;
-    let zielIndex = aktiv + richtung;
-    // Wenn aktuelle Spalte nicht sauber am Anker ausgerichtet ist, erst genau ausrichten.
-    if (richtung > 0 && aktuellerLeft < ankerLinks - 30) zielIndex = aktiv;
-    if (richtung < 0 && aktuellerLeft > ankerLinks + 30) zielIndex = aktiv;
-    zielIndex = Math.max(0, Math.min(ziele.length - 1, zielIndex));
+    let zielIndex = Math.max(0, Math.min(ziele.length - 1, aktiv + richtung));
 
-    // Am Ende: in einem Zug bis ganz nach rechts (maximal möglich) und dann deaktivieren.
-    if (richtung > 0 && (zielIndex >= ziele.length - 1 || scrollLeft >= maxScroll - 2)) {
-      if (typ === 'zeit' && scroller) {
-        personSprungScroll(scroller, maxScroll);
-      } else {
-        const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
-        window.scrollTo({ top: window.scrollY, left: maxX, behavior: 'smooth' });
-        clearTimeout(state.personSprungTimer);
-        state.personSprungTimer = setTimeout(personSprungAktualisieren, 260);
-      }
-      return;
-    }
-
-    // Am Anfang: in einem Zug ganz nach links.
+    // Ganz nach links.
     if (richtung < 0 && zielIndex <= 0) {
       if (typ === 'zeit' && scroller) {
         personSprungScroll(scroller, 0);
       } else {
+        state.personSprungProgrammatischBis = Date.now() + 420;
         window.scrollTo({ top: window.scrollY, left: 0, behavior: 'smooth' });
         clearTimeout(state.personSprungTimer);
-        state.personSprungTimer = setTimeout(personSprungAktualisieren, 260);
+        state.personSprungTimer = setTimeout(() => { state.personSprungProgrammatischBis = 0; personSprungAktualisieren(); }, 380);
+      }
+      return;
+    }
+
+    // Letzte Person: immer bis zum maximal möglichen rechten Anschlag.
+    if (richtung > 0 && zielIndex >= ziele.length - 1) {
+      if (typ === 'zeit' && scroller) {
+        personSprungScroll(scroller, maxScroll);
+      } else {
+        const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+        state.personSprungProgrammatischBis = Date.now() + 420;
+        window.scrollTo({ top: window.scrollY, left: maxX, behavior: 'smooth' });
+        clearTimeout(state.personSprungTimer);
+        state.personSprungTimer = setTimeout(() => { state.personSprungProgrammatischBis = 0; personSprungAktualisieren(); }, 380);
       }
       return;
     }
@@ -3401,9 +3412,10 @@
     const rect = ziel.getBoundingClientRect();
     const targetLeft = window.scrollX + rect.left - ankerLinks;
     const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    state.personSprungProgrammatischBis = Date.now() + 420;
     window.scrollTo({ top: window.scrollY, left: Math.min(maxX, Math.max(0, targetLeft)), behavior: 'smooth' });
     clearTimeout(state.personSprungTimer);
-    state.personSprungTimer = setTimeout(personSprungAktualisieren, 260);
+    state.personSprungTimer = setTimeout(() => { state.personSprungProgrammatischBis = 0; personSprungAktualisieren(); }, 380);
   }
 
   function ganztagKarte(item, gradient) {
@@ -4050,7 +4062,13 @@
       clearTimeout(state.stickyTimer);
       state.stickyTimer = setTimeout(() => { filterStickyOffsetAktualisieren(); personSprungAktualisieren(); }, 80);
     });
-    window.addEventListener('scroll', () => filterStickyOffsetAktualisieren(), { passive: true });
+    window.addEventListener('scroll', () => {
+      filterStickyOffsetAktualisieren();
+      if (state.nachPersonen && elements.personenSprungNav && !elements.personenSprungNav.hidden) {
+        clearTimeout(state.personSprungTimer);
+        state.personSprungTimer = setTimeout(personSprungAktualisieren, 80);
+      }
+    }, { passive: true });
     elements.filterBar.addEventListener('click', handleFilterAction);
     elements.filterToggle.addEventListener('click', toggleFilterCollapse);
 
