@@ -3203,11 +3203,17 @@
   }
 
   function scrollZumTagesanfang() {
-    const ziele = [
-      elements.content.querySelector('.view-day-head'),
-      ...sichtbareTagesBloecke()
-    ].filter(Boolean);
-    if (ziele.length) return scrollZuElement(ziele[0]);
+    // Bis zum Tagesanfang: der (erste sichtbare) Tageskopf soll direkt unter dem Filter stehen.
+    const kopf = elements.content.querySelector('.person-day-head')
+      || elements.content.querySelector('.view-day-head')
+      || elements.content.querySelector('.week-day-head');
+    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    const ziel = kopf || sichtbareTagesBloecke()[0] || null;
+    if (ziel) {
+      const top = Math.max(0, window.scrollY + ziel.getBoundingClientRect().top - panelHoehe - 2);
+      window.scrollTo({ top, behavior: 'smooth' });
+      return true;
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return true;
   }
@@ -3277,7 +3283,7 @@
     }
     if (ziele.length < 2) return null;
     // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + Luft)
-    const ankerLinks = typ === 'zeit' ? 88 : 12;
+    const ankerLinks = typ === 'zeit' ? 78 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {

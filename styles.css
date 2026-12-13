@@ -1010,7 +1010,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: sticky;
   top: var(--filter-sticky-top, 150px);
   z-index: 60;
-  background: rgba(15, 21, 38, .98);
+  background: #0f1526;
   padding: 2px 0 2px;
   margin: 0;
   border-bottom: 1px solid rgba(44, 58, 85, .35);
@@ -1019,8 +1019,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
   z-index: 60;
 }
-.zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; }
-.zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; }
+.zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; background: #0f1526; }
+.zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; background: #0f1526; }
 .zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse-kopf-zeile .spalten-kopf { align-self: stretch; }
 .zeitachse {
@@ -1066,14 +1066,14 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   min-height: 34px;
   position: sticky;
   left: 0;
-  z-index: 20;
+  z-index: 60;
   background: #0f1526;
   box-shadow: 8px 0 0 #0f1526;
 }
 .skala {
   position: sticky;
   left: 0;
-  z-index: 20;
+  z-index: 25;
   background: #0f1526;
   height: var(--achsen-hoehe);
   box-shadow: 8px 0 0 #0f1526;
@@ -1082,7 +1082,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .pdf-kopf {
   position: sticky;
   left: 0;
-  z-index: 20;
+  z-index: 25;
   background: #0f1526;
   box-shadow: 8px 0 0 #0f1526;
 }
@@ -1102,7 +1102,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   padding: 4px 7px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(27, 36, 57, .96);
+  background: #1b2439;
   overflow: hidden;
 }
 .spalten-kopf .person-chip {
@@ -1377,7 +1377,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: fixed;
   left: 50%;
   bottom: calc(20px + var(--safe-bottom));
-  z-index: 50;
+  z-index: 320;
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
   padding: 10px 16px;
@@ -1515,7 +1515,9 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   position: fixed;
   left: calc(10px + env(safe-area-inset-left, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  z-index: 40;
+  /* Immer ganz vorne – auch vor Filter, Tageskopf und Personenspalten. */
+  z-index: 300;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1662,7 +1664,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   display: flex;
   gap: 8px;
-  z-index: 45;
+  z-index: 300;
+  isolation: isolate;
 }
 .personen-sprung-nav-float[hidden] { display: none !important; }
 .sprung-btn-person { width: 46px; height: 46px; font-size: 26px; font-weight: 700; }
