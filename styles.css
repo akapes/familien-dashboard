@@ -51,7 +51,25 @@ main { min-width: 0; overflow: visible; }
 .normal-ansicht, .week-list, .person-day, .people-list, .person-column { overflow: visible; }
 
 /* Kopfbereich */
-.app-header { padding: 10px 4px 18px; }
+.app-header { position: relative; padding: 10px 4px 18px; }
+
+/* Läuft oben rechts – zeigt die tatsächlich geladene Fassung. */
+.version-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(19, 27, 48, .8);
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.version-badge:empty { display: none; }
 
 .header-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .header-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; }
@@ -1708,6 +1726,10 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 
 /* Status pro Tag / Woche */
 .tag-status-panel { margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: rgba(255,255,255,0.025); display:grid; gap:8px; }
+/* In „Nach Personen“ steht der Quellenstatus unter den Namenskästen.
+   So schließen die Personenüberschriften direkt an die Tagesüberschrift an. */
+.person-tag-status { margin: 10px 0 0; }
+.person-tag-status .tag-status-panel { margin: 0; }
 .tag-status-panel.ist-kompakt { padding: 8px 9px; gap: 6px; }
 .tag-status-kopf { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
 .quellen-kopf-titel { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }

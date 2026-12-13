@@ -1,6 +1,10 @@
 (() => {
   'use strict';
 
+  // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
+  // damit sofort erkennbar ist, welche Fassung wirklich läuft.
+  const APP_VERSION = 'v113';
+
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
   const KALENDER_URL = 'data/kalender.json';
@@ -98,8 +102,11 @@
     refreshRunBtn: document.getElementById('refreshRunBtn'),
     personenSprungNav: document.getElementById('personenSprungNav'),
     personPrev: document.getElementById('personPrev'),
-    personNext: document.getElementById('personNext')
+    personNext: document.getElementById('personNext'),
+    versionBadge: document.getElementById('versionBadge')
   };
+
+  if (elements.versionBadge) elements.versionBadge.textContent = APP_VERSION;
 
   const state = {
     items: [],
@@ -3176,20 +3183,17 @@
     return true;
   }
 
-  // Dokumentposition eines Elements – unabhängig davon, ob es gerade fixiert ist.
-  // Bei klebenden Köpfen liefert getBoundingClientRect() nur die aktuelle
-  // Klebeposition. Deshalb wird die Klebe-Position für die Messung kurz
-  // ausgeschaltet (im selben Frame, ohne sichtbaren Sprung) und danach
-  // wiederhergestellt.
-  function dokumentTop(element) {
-    const stil = getComputedStyle(element);
-    const klebt = stil.position === 'sticky' || stil.position === '-webkit-sticky';
-    if (!klebt) return window.scrollY + element.getBoundingClientRect().top;
-    const vorher = element.style.position;
-    element.style.position = 'static';
-    const top = window.scrollY + element.getBoundingClientRect().top;
-    element.style.position = vorher;
-    return top;
+  // Dokumentposition der Tagesüberschrift. Bewusst über den (nicht klebenden)
+  // umgebenden Block gemessen: Dessen Position ist unabhängig vom Scrollstand,
+  // während ein klebender Kopf immer an derselben Bildschirmstelle liegt.
+  function tagesKopfTop(tag, kopf) {
+    if (!tag || !kopf) return kopf ? window.scrollY + kopf.getBoundingClientRect().top : 0;
+    const tagStil = getComputedStyle(tag);
+    const kopfStil = getComputedStyle(kopf);
+    return window.scrollY + tag.getBoundingClientRect().top
+      + (parseFloat(tagStil.borderTopWidth) || 0)
+      + (parseFloat(tagStil.paddingTop) || 0)
+      + (parseFloat(kopfStil.marginTop) || 0);
   }
 
   // Der Tagesblock, in dem die fixierte Zone (unter dem Filter) gerade liegt.
@@ -3204,19 +3208,21 @@
     // Bis zum Tagesanfang des gerade betrachteten Tages: Die Tagesüberschrift
     // steht direkt unter dem Filter, die Personenüberschriften folgen unmittelbar.
     const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    let tag = null;
     let kopf = null;
     if (state.nachPersonen) {
-      const tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.person-day')), panelHoehe);
+      tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.person-day')), panelHoehe);
       kopf = tag ? tag.querySelector('.person-day-head') : null;
     } else if (istWochenAnsicht()) {
-      const tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.week-day')), panelHoehe);
+      tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.week-day')), panelHoehe);
       kopf = tag ? tag.querySelector('.week-day-head') : null;
     } else {
+      tag = elements.content;
       kopf = elements.content.querySelector('.view-day-head');
     }
     if (kopf) {
       // 1px unter den Filter ziehen, damit keine Lücke aufblitzt.
-      const top = Math.max(0, dokumentTop(kopf) - panelHoehe + 1);
+      const top = Math.max(0, tagesKopfTop(tag, kopf) - panelHoehe + 1);
       window.scrollTo({ top, behavior: 'smooth' });
       return true;
     }
@@ -3479,7 +3485,7 @@
     </div>`;
   }
 
-  function zeitachseHtml(spalten, pdfZeile = '') {
+  function zeitachseHtml(spalten, pdfZeile = '', statusHtml = '') {
     const alleItems = spalten.reduce((sammlung, spalte) => sammlung.concat(spalte.items), []);
     if (!alleItems.length && !pdfZeile) return '';
 
@@ -3548,6 +3554,7 @@
         <div class="skala-kopf" aria-hidden="true"></div>
         ${kopfHtml}
       </div></div></div>
+      ${statusHtml ? `<div class="person-tag-status">${statusHtml}</div>` : ''}
       <div class="zeitachse-wrap zeitachse-wrap-body"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
         ${pdfZeile}
         ${ganztagZeile}
@@ -3740,7 +3747,7 @@
     const tagesStatus = tagQuellenStatusHtml(tag.key, tag.date, tag.items, { kompakt: istWochenAnsicht() });
 
     if (!tag.items.length) {
-      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${tagesStatus}<p class="week-empty">Keine Termine</p></section>`;
+      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}<p class="week-empty">Keine Termine</p>${tagesStatus}</section>`;
     }
 
     const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
@@ -3792,9 +3799,9 @@
       ganztag: (item) => ganztagKarte(item, personenGradient({ personen: [person] }))
     }));
 
-    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${tagesStatus}
+    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}
       <div class="normal-ansicht"><div class="people-list">${normaleSpalten}</div></div>
-      ${zeitachseHtml(zeitSpalten)}
+      ${zeitachseHtml(zeitSpalten, '', tagesStatus)}
     </section>`;
   }
 
@@ -4202,9 +4209,20 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch((error) => {
-        console.warn('Service Worker nicht registriert:', error);
+      // Nur neu laden, wenn die App vorher schon von einem Service Worker
+      // gesteuert wurde (also bei einer Aktualisierung, nicht beim Erststart).
+      const hatteController = !!navigator.serviceWorker.controller;
+      let neugeladen = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hatteController || neugeladen) return;
+        neugeladen = true;
+        location.reload();
       });
+      navigator.serviceWorker.register('./sw.js')
+        .then((registration) => registration.update().catch(() => {}))
+        .catch((error) => {
+          console.warn('Service Worker nicht registriert:', error);
+        });
     });
   }
 

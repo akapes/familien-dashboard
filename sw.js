@@ -1,6 +1,6 @@
 /* Familien-Dashboard Service Worker – funktioniert auch unter einem GitHub-Pages-Unterpfad. */
 
-const VERSION = 'familien-dashboard-v112';
+const VERSION = 'familien-dashboard-v113';
 const SCOPE = self.registration.scope;
 
 const APP_SHELL = [
@@ -27,7 +27,9 @@ const CODE_DATEIEN = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
-      .then((cache) => cache.addAll(APP_SHELL))
+      // Einzeln zwischenspeichern: Eine fehlende Datei darf die Aktualisierung
+      // nicht blockieren (sonst bleibt für immer die alte Fassung aktiv).
+      .then((cache) => Promise.all(APP_SHELL.map((url) => cache.add(url).catch(() => null))))
       .then(() => self.skipWaiting())
   );
 });
