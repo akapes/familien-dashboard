@@ -1117,7 +1117,16 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   background: #1b2439;
   overflow: hidden;
 }
-.spalten-kopf .person-chip {
+.spalten-kopf .person-chip,
+.person-column-head .person-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+/* Namen kürzen: „Konstanze“ wird zu „Konsta…“, der ganze Name bleibt im title. */
+.spalten-kopf .person-chip .marker-label,
+.person-column-head .person-chip .marker-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
