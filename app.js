@@ -3283,7 +3283,7 @@
     }
     if (ziele.length < 2) return null;
     // Anker: direkt rechts neben der fixierten Zeitleiste/Skala (52px + 8px Gap + Luft)
-    const ankerLinks = typ === 'zeit' ? 78 : 12;
+    const ankerLinks = typ === 'zeit' ? 72 : 12;
     let aktiv = 0;
     let bester = Infinity;
     ziele.forEach((el, index) => {

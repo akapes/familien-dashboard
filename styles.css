@@ -1015,12 +1015,24 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   margin: 0;
   border-bottom: 1px solid rgba(44, 58, 85, .35);
 }
+/* Deckende Blende unter der Kopfzeile: kein durchscheinender Streifen über „Ganztag“. */
+.zeitachse-kopf-sticky::after {
+  content: "";
+  display: block;
+  height: 6px;
+  margin-bottom: -6px;
+  background: #0f1526;
+}
 .person-day .zeitachse-kopf-sticky {
   top: calc(var(--filter-sticky-top, 150px) + var(--person-day-head-h, 44px));
   z-index: 60;
 }
 .zeitachse-wrap-kopf { overflow-x: auto; overflow-y: clip; background: #0f1526; }
-.zeitachse-wrap-body { overflow-x: auto; overflow-y: clip; background: #0f1526; }
+.zeitachse-wrap-body {
+  overflow-x: auto;
+  overflow-y: clip;
+  background: #0f1526;
+}
 .zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse-kopf-zeile .spalten-kopf { align-self: stretch; }
 .zeitachse {
