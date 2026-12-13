@@ -2454,7 +2454,9 @@
       elements.content.querySelectorAll('.person-day-head').forEach((el) => {
         const rect = el.getBoundingClientRect();
         const stil = getComputedStyle(el);
-        const h = Math.ceil((rect.height || el.offsetHeight || 0) + parseFloat(stil.marginBottom || '0') || 0);
+        // Abrunden, damit die Personenüberschriften die Tagesüberschrift
+        // minimal überlappen statt einen Subpixel-Streifen freizulassen.
+        const h = Math.floor((rect.height || el.offsetHeight || 0) + parseFloat(stil.marginBottom || '0') || 0);
         if (h > dayH) dayH = h;
       });
       if (dayH > 0) state.personDayHeadH = dayH;
@@ -3174,15 +3176,47 @@
     return true;
   }
 
+  // Dokumentposition eines Elements – unabhängig davon, ob es gerade fixiert ist.
+  // Bei klebenden Köpfen liefert getBoundingClientRect() nur die aktuelle
+  // Klebeposition. Deshalb wird die Klebe-Position für die Messung kurz
+  // ausgeschaltet (im selben Frame, ohne sichtbaren Sprung) und danach
+  // wiederhergestellt.
+  function dokumentTop(element) {
+    const stil = getComputedStyle(element);
+    const klebt = stil.position === 'sticky' || stil.position === '-webkit-sticky';
+    if (!klebt) return window.scrollY + element.getBoundingClientRect().top;
+    const vorher = element.style.position;
+    element.style.position = 'static';
+    const top = window.scrollY + element.getBoundingClientRect().top;
+    element.style.position = vorher;
+    return top;
+  }
+
+  // Der Tagesblock, in dem die fixierte Zone (unter dem Filter) gerade liegt.
+  function aktiverTagesBlock(bloecke, panelHoehe) {
+    if (!bloecke.length) return null;
+    const grenze = panelHoehe + 8;
+    return bloecke.find((block) => block.getBoundingClientRect().bottom > grenze)
+      || bloecke[bloecke.length - 1];
+  }
+
   function scrollZumTagesanfang() {
-    // Bis zum Tagesanfang: der (erste sichtbare) Tageskopf soll direkt unter dem Filter stehen.
-    const kopf = elements.content.querySelector('.person-day-head')
-      || elements.content.querySelector('.view-day-head')
-      || elements.content.querySelector('.week-day-head');
+    // Bis zum Tagesanfang des gerade betrachteten Tages: Die Tagesüberschrift
+    // steht direkt unter dem Filter, die Personenüberschriften folgen unmittelbar.
     const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
-    const ziel = kopf || sichtbareTagesBloecke()[0] || null;
-    if (ziel) {
-      const top = Math.max(0, window.scrollY + ziel.getBoundingClientRect().top - panelHoehe - 2);
+    let kopf = null;
+    if (state.nachPersonen) {
+      const tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.person-day')), panelHoehe);
+      kopf = tag ? tag.querySelector('.person-day-head') : null;
+    } else if (istWochenAnsicht()) {
+      const tag = aktiverTagesBlock(Array.from(elements.content.querySelectorAll('.week-day')), panelHoehe);
+      kopf = tag ? tag.querySelector('.week-day-head') : null;
+    } else {
+      kopf = elements.content.querySelector('.view-day-head');
+    }
+    if (kopf) {
+      // 1px unter den Filter ziehen, damit keine Lücke aufblitzt.
+      const top = Math.max(0, dokumentTop(kopf) - panelHoehe + 1);
       window.scrollTo({ top, behavior: 'smooth' });
       return true;
     }
