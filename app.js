@@ -2444,8 +2444,10 @@
     const hoehe = Math.ceil(panel.getBoundingClientRect().height || panel.offsetHeight || 0);
     if (hoehe < 20) return;
     // 1px Überlappung: sonst bleibt ein durchscheinender Spalt zwischen Filter und Tageskopf.
+    // Nur schreiben, wenn sich der Wert ändert – verhindert Neuberechnung beim Scrollen.
     const top = Math.max(0, hoehe - 1);
-    document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
+    const prevTop = document.documentElement.style.getPropertyValue('--filter-sticky-top');
+    if (prevTop !== `${top}px`) document.documentElement.style.setProperty('--filter-sticky-top', `${top}px`);
     // In "Nach Personen" klebt zusätzlich der Tageskopf; Spaltenköpfe müssen darunter bleiben.
     let dayH = 0;
     if (state.nachPersonen && elements.content) {
@@ -2465,39 +2467,9 @@
     const prevDayH = document.documentElement.style.getPropertyValue('--person-day-head-h');
     const nextDayH = `${dayH}px`;
     if (prevDayH !== nextDayH) document.documentElement.style.setProperty('--person-day-head-h', nextDayH);
-    // Direkt setzen als Fallback (falls CSS-Variable/Calc auf dem Gerät zickt).
-    if (elements.content) {
-      const basisTop = `${top}px`;
-      if (state.nachPersonen) {
-        elements.content.querySelectorAll('.person-day').forEach((day) => {
-          const head = day.querySelector('.person-day-head');
-          let h = state.personDayHeadH || dayH || 48;
-          if (head) {
-            const rect = head.getBoundingClientRect();
-            const stil = getComputedStyle(head);
-            const gemessen = Math.ceil((rect.height || head.offsetHeight || 0) + parseFloat(stil.marginBottom || '0') || 0);
-            if (gemessen > 0) h = gemessen;
-          }
-          const offTop = `${top + h}px`;
-          // Personen-Spaltenköpfe (Liste) und Zeitachsen-Kopf (Zeitansicht) unter dem Tageskopf kleben.
-          day.querySelectorAll('.person-column-head, .zeitachse-kopf-sticky').forEach((el) => {
-            if (el.style.position === 'sticky' && el.style.top === offTop && el.style.zIndex === '60') return;
-            el.style.position = 'sticky';
-            el.style.top = offTop;
-            el.style.zIndex = '60';
-          });
-        });
-      } else {
-        elements.content.querySelectorAll('.person-column-head').forEach((el) => {
-          if (!el.style.position && !el.style.top) return;
-          el.style.top = ''; el.style.zIndex = ''; el.style.position = '';
-        });
-        elements.content.querySelectorAll('.zeitachse-kopf-sticky').forEach((el) => {
-          if (!el.style.position && !el.style.top) return;
-          el.style.top = ''; el.style.zIndex = ''; el.style.position = '';
-        });
-      }
-    }
+    // Kein zusätzliches Setzen von position/top per JavaScript: Die Köpfe kleben
+    // ausschließlich über die CSS-Variablen. Inline-Werte würden bei jedem Scroll
+    // neu geschrieben und die fixierten Köpfe sichtbar zittern lassen.
   }
 
   function filterStickyBeobachten() {
@@ -3824,35 +3796,15 @@
     filterStickyOffsetAktualisieren();
     zeitachsenScrollSyncInit();
     personSprungAktualisieren();
-    const stickyNachlauf = (nurMessen = false) => {
+    // Nur den Klebe-Abstand nachmessen (Filterhöhe/Schriften). Die Kopfzeilen
+    // bekommen ihre gleiche Höhe bereits über das Grid (align-items: stretch);
+    // späte minHeight-Änderungen würden die Köpfe sichtbar springen lassen.
+    const stickyNachlauf = () => {
       filterStickyOffsetAktualisieren();
-      // Nach dem Layout die Zeitachsen-Kopfzeilen auf gleiche Höhe bringen.
-      // Nur erhöhen, nie zwischendurch leeren (sonst sichtbares Zittern).
-      if (state.nachPersonen && elements.content) {
-        let changed = false;
-        elements.content.querySelectorAll('.zeitachse-block').forEach((block) => {
-          const heads = Array.from(block.querySelectorAll('.zeitachse-kopf-zeile > .zeit-spalte-kopf'));
-          if (!heads.length) return;
-          let max = 0;
-          heads.forEach((h) => { max = Math.max(max, Math.ceil(h.getBoundingClientRect().height || 0)); });
-          if (max <= 0) return;
-          const next = `${max}px`;
-          heads.forEach((h) => {
-            if (h.style.minHeight === next) return;
-            // Nur setzen, wenn dadurch nicht kleiner als aktuelle natürliche Höhe.
-            const aktuell = Math.ceil(h.getBoundingClientRect().height || 0);
-            if (aktuell > max) return;
-            h.style.minHeight = next;
-            changed = true;
-          });
-        });
-        if (changed && !nurMessen) filterStickyOffsetAktualisieren();
-      }
       personSprungAktualisieren();
     };
-    // Einmal nach Layout, einmal nach Fonts/Spätlayout. Keine Schleife, keine Zwischen-Leerung.
-    requestAnimationFrame(() => stickyNachlauf(false));
-    setTimeout(() => stickyNachlauf(false), 350);
+    requestAnimationFrame(stickyNachlauf);
+    setTimeout(stickyNachlauf, 350);
   }
 
   /* ---------- Initialisierung ---------- */
@@ -4089,7 +4041,8 @@
       state.stickyTimer = setTimeout(() => { filterStickyOffsetAktualisieren(); personSprungAktualisieren(); }, 80);
     });
     window.addEventListener('scroll', () => {
-      filterStickyOffsetAktualisieren();
+      // Keine Layout-Messung pro Scroll-Frame: Das Neuberechnen der Klebeabstände
+      // während des Scrollens ließ die fixierten Köpfe sichtbar zittern.
       if (state.nachPersonen && elements.personenSprungNav && !elements.personenSprungNav.hidden) {
         clearTimeout(state.personSprungTimer);
         state.personSprungTimer = setTimeout(personSprungAktualisieren, 80);
