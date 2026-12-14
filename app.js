@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v115';
+  const APP_VERSION = 'v116';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -153,7 +153,9 @@
     aktivitaet: [],
     notifyEnabled: loadNotifyEnabled(),
     notifiedIds: new Set(),
-    ganztagObserver: null,
+    ganztagDaten: [],
+    ganztagScrollFrame: 0,
+    ganztagMessTimer: 0,
     notifyTimer: null
   };
 
@@ -2444,34 +2446,70 @@
     filterStickyOffsetAktualisieren();
   }
 
-  function ganztagStickyBeobachten() {
-    if (state.ganztagObserver) { state.ganztagObserver.disconnect(); state.ganztagObserver = null; }
+  function ganztagMessen() {
+    state.ganztagDaten = [];
+    if (!state.nachPersonen) return;
     const sentinels = Array.from(elements.content.querySelectorAll('.ganztag-sentinel'));
-    if (!sentinels.length) return;
-    const gruppen = new Map();
     sentinels.forEach((sentinel) => {
       const sticky = sentinel.nextElementSibling;
       if (!sticky || !sticky.classList.contains('zeitachse-kopf-sticky')) return;
-      const top = Math.ceil(parseFloat(getComputedStyle(sticky).top) || 0);
-      if (!gruppen.has(top)) gruppen.set(top, []);
-      gruppen.get(top).push(sentinel);
-    });
-    const items = [];
-    gruppen.forEach((list, top) => {
-      const io = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          const sticky = entry.target.nextElementSibling;
-          const row = sticky?.querySelector('.zeitachse-ganztag-zeile');
-          if (!row) return;
-          // Sentinel oberhalb der Klebelinie = Kopf klebt fest -> kompakt.
-          const stuck = entry.boundingClientRect.top < top - 1;
-          row.classList.toggle('ist-kompakt', stuck);
+      const row = sticky.querySelector('.zeitachse-ganztag-zeile');
+      if (!row) return;
+      // Alle Personenspalten gleichzeitig: index 0 zuerst, dann index 1 usw.
+      const zellen = Array.from(row.querySelectorAll('.ganztag-zelle'));
+      const proSpalte = zellen.map((zelle) => Array.from(zelle.querySelectorAll('.ganztag-item')));
+      const anzahl = Math.max(0, ...proSpalte.map((liste) => liste.length));
+      if (!anzahl) return;
+      const pinTop = Math.ceil(parseFloat(getComputedStyle(sticky).top) || 0);
+      const gruppen = [];
+      for (let index = 0; index < anzahl; index += 1) {
+        const elemente = proSpalte.map((liste) => liste[index]).filter(Boolean).map((el) => {
+          // Unabhängig vom aktuellen Scrollstand messen: erst alle Progress-
+          // Werte und Höhen entfernen, dann beide Zustände auslesen.
+          el.classList.remove('ist-einzeilig');
+          el.style.removeProperty('--p');
+          el.style.removeProperty('--h-exp');
+          el.style.removeProperty('--h-min');
+          el.classList.add('messe-min');
+          const hMin = Math.max(14, el.offsetHeight);
+          el.classList.remove('messe-min');
+          const hExp = Math.max(hMin + 1, el.offsetHeight);
+          el.style.setProperty('--h-min', `${hMin}px`);
+          el.style.setProperty('--h-exp', `${hExp}px`);
+          el.style.setProperty('--p', '0');
+          return { el, hExp, hMin };
         });
-      }, { threshold: [0], rootMargin: `-${top}px 0px 0px 0px` });
-      list.forEach((sentinel) => io.observe(sentinel));
-      items.push(io);
+        gruppen.push({ elemente, spanne: Math.max(1, ...elemente.map((d) => d.hExp - d.hMin)) });
+      }
+      state.ganztagDaten.push({ sentinel, pinTop, gruppen, summe: gruppen.reduce((sum, g) => sum + g.spanne, 0) });
     });
-    state.ganztagObserver = { disconnect() { items.forEach((o) => o.disconnect()); } };
+    ganztagScrollAktualisieren();
+  }
+
+  function ganztagScrollAktualisieren() {
+    if (!state.ganztagDaten.length) return;
+    state.ganztagDaten.forEach((eintrag) => {
+      const { sentinel, pinTop, gruppen, summe } = eintrag;
+      if (!summe) return;
+      // Wie weit ist der Kopf bereits über die Klebelinie hinausgescrollt?
+      // Der Sentinel steht davor und ist selbst nicht klebend – sein Abstand
+      // zur Klebelinie ist genau dieser Weg.
+      const weg = Math.max(0, pinTop - sentinel.getBoundingClientRect().top);
+      let verbraucht = 0;
+      gruppen.forEach(({ elemente, spanne }) => {
+        const p = Math.max(0, Math.min(1, (weg - verbraucht) / spanne));
+        verbraucht += spanne;
+        const wert = p.toFixed(3);
+        elemente.forEach(({ el }) => {
+          if (el.dataset.p !== wert) {
+            el.dataset.p = wert;
+            el.style.setProperty('--p', wert);
+          }
+          const einzeilig = p > 0.82;
+          if (el.classList.contains('ist-einzeilig') !== einzeilig) el.classList.toggle('ist-einzeilig', einzeilig);
+        });
+      });
+    });
   }
 
   function filterStickyOffsetAktualisieren() {
@@ -2510,7 +2548,7 @@
     // Kein zusätzliches Setzen von position/top per JavaScript: Die Köpfe kleben
     // ausschließlich über die CSS-Variablen. Inline-Werte würden bei jedem Scroll
     // neu geschrieben und die fixierten Köpfe sichtbar zittern lassen.
-    if (prevTop !== `${top}px` || prevDayH !== nextDayH) ganztagStickyBeobachten();
+    if (prevTop !== `${top}px` || prevDayH !== nextDayH) ganztagMessen();
   }
 
   function filterStickyBeobachten() {
@@ -2974,6 +3012,32 @@
     return `<div class="summary-panel" aria-label="Kurzüberblick"><span class="summary-label">Kurzüberblick</span>${summaryPillsHtml(dayItems, key, datum)}</div>`;
   }
 
+  const AMPEL_RANG = { 'ist-fehler': 4, 'ist-alt': 3, 'ist-offen': 2, 'ist-ok': 1 };
+
+  function quellenZusammenfassung(quellen) {
+    const kurz = (ampel) => {
+      if (ampel.klasse === 'ist-fehler') return 'Fehler';
+      if (ampel.klasse === 'ist-alt') return 'alt';
+      if (ampel.klasse === 'ist-offen') return 'fehlt';
+      return 'aktuell';
+    };
+    const probleme = quellen.filter((q) => q.ampel.klasse === 'ist-fehler'
+      || q.ampel.klasse === 'ist-alt'
+      || (q.ampel.klasse === 'ist-offen' && q.ampel.label !== 'Wochenende'));
+    if (!probleme.length) {
+      const offen = quellen.find((q) => q.ampel.klasse === 'ist-offen');
+      return offen
+        ? { ampel: offen.ampel, text: `Alle aktuell · ${offen.name}: ${offen.ampel.label}` }
+        : { ampel: { klasse: 'ist-ok', label: 'aktuell', icon: '🟢' }, text: 'Alle Quellen aktuell' };
+    }
+    const schlimmste = probleme.reduce((worst, q) =>
+      (AMPEL_RANG[q.ampel.klasse] || 0) > (AMPEL_RANG[worst.ampel.klasse] || 0) ? q : worst);
+    return {
+      ampel: schlimmste.ampel,
+      text: probleme.map((q) => `${q.name} ${kurz(q.ampel)}`).join(' · ')
+    };
+  }
+
   function tagQuellenStatusHtml(key, datum, dayItems, optionen = {}) {
     const kompakt = !!optionen.kompakt;
     const mnsFehler = state.quellenFehler.mns;
@@ -3012,16 +3076,30 @@
     const mnsText = `${mnsZeit ? escapeHtml(quelleAlterText(mnsZeit)) : 'kein Stand'} · ${escapeHtml(mnsAenderung)}${mnsFehler.length ? ` · ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}` : ''} · ${mnsLinkHtml()}`;
     const kalenderText = `${kalenderZeit ? escapeHtml(quelleAlterText(kalenderZeit)) : 'kein Stand'}${kalenderMeldungen.length ? ` · ${escapeHtml(kalenderMeldungen.join(' · '))}` : ' · aktuell'}${letzterVersuchText('kalender') ? ` · ${letzterVersuchText('kalender')}` : ''}`;
 
+    const quellen = [
+      { name: 'Kalender', ampel: kalenderAmpel },
+      { name: mnsName, ampel: mnsAmpel },
+      { name: 'PDF', ampel: pdfAmpel }
+    ];
+    const zusammen = quellenZusammenfassung(quellen);
+    const zeilen = [
+      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="Kalender: ${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderText}</span>${refreshMiniBtn(['kalender'], 'Kalender aktualisieren')}</div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="MNSpro: ${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsText}</span>${refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren')}</div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="Vertretungs-PDF: ${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfText}</span>${refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren')}</div>`
+    ].join('');
     return `<div class="tag-status-panel${kompakt ? ' ist-kompakt' : ''}">
       <div class="tag-status-kopf">
         <span class="quellen-kopf-titel">Datenquellen &amp; Hinweise</span>
-        <span class="quellen-kopf-hinweis" title="Ampel: grün = aktuell, gelb = alt, rot = Fehler/fehlend, grau = kein Stand/kein Plan erwartet">${escapeHtml(formatShortDate(datum))}</span>
+        <span class="quellen-kopf-hinweis">${escapeHtml(formatShortDate(datum))}</span>
       </div>
-      <div class="quellen-liste">
-        <div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="Kalender: ${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderText}</span>${refreshMiniBtn(['kalender'], 'Kalender aktualisieren')}</div>
-        <div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="MNSpro: ${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsText}</span>${refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren')}</div>
-        <div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="Vertretungs-PDF: ${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfText}</span>${refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren')}</div>
-      </div>
+      <details class="quellen-details">
+        <summary class="quellen-zusammenfassung" title="${escapeHtml(zusammen.text)} · Antippen für Einzelheiten">
+          <span class="quelle-ampel ${zusammen.ampel.klasse}" title="${escapeHtml(zusammen.ampel.label)}">${zusammen.ampel.icon}</span>
+          <span class="quellen-zusammenfassung-text">${escapeHtml(zusammen.text)}</span>
+          <span class="quellen-chevron" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="quellen-liste">${zeilen}</div>
+      </details>
       <div class="summary-panel summary-panel-inline" aria-label="Kurzüberblick"><span class="summary-label">Kurzüberblick</span>${summaryPillsHtml(dayItems, key, datum)}</div>
       ${kompakt ? '' : renderLegendeHtml()}
     </div>`;
@@ -3195,23 +3273,54 @@
     return window.scrollY + element.getBoundingClientRect().top - panelHoehe - dayHeadH - 14 - extra;
   }
 
+  // Unterkante der fixierten Köpfe: hier beginnt der frei scrollbare Inhalt.
+  function sichtbarerInhaltTop() {
+    let top = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
+    if (elements.content) {
+      elements.content.querySelectorAll('.person-day-head, .zeitachse-kopf-sticky').forEach((el) => {
+        const klebeTop = parseFloat(getComputedStyle(el).top);
+        if (!Number.isFinite(klebeTop)) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= klebeTop + 3) top = Math.max(top, klebeTop + rect.height);
+      });
+    }
+    return top;
+  }
+
+  // Smooth-Scroll ändert unterwegs die Ganztag-Höhen und damit die
+  // Dokumentpositionen. Nach Ende daher einmal still auf den echten Zielwert
+  // korrigieren – sonst landet man je nach Scrollrichtung daneben.
+  function fensterSprung(berechneTop) {
+    const maximum = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const ziel = () => Math.min(maximum(), Math.max(0, berechneTop()));
+    window.scrollTo({ top: ziel(), behavior: 'smooth' });
+    let erledigt = false;
+    const korrigiere = () => {
+      if (erledigt) return;
+      erledigt = true;
+      window.removeEventListener('scrollend', korrigiere);
+      const neu = ziel();
+      if (Math.abs(neu - window.scrollY) > 2) window.scrollTo({ top: neu, behavior: 'auto' });
+    };
+    window.addEventListener('scrollend', korrigiere, { once: true });
+    setTimeout(korrigiere, 700);
+  }
+
   function scrollZuElement(element) {
     if (!element) return false;
-    const top = Math.max(0, sprungZielTop(element));
-    window.scrollTo({ top, behavior: 'smooth' });
+    fensterSprung(() => sprungZielTop(element));
     return true;
   }
 
   function scrollZuElementZentriert(element) {
     if (!element) return false;
-    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
-    const sichtbareHoehe = Math.max(120, window.innerHeight - panelHoehe);
-    const zielMitte = panelHoehe + sichtbareHoehe / 2;
-    const rect = element.getBoundingClientRect();
-    const elementMitte = rect.top + rect.height / 2;
-    const top = window.scrollY + (elementMitte - zielMitte);
-    const maxTop = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    window.scrollTo({ top: Math.min(maxTop, Math.max(0, top)), behavior: 'smooth' });
+    fensterSprung(() => {
+      const oben = sichtbarerInhaltTop();
+      const sichtbareHoehe = Math.max(120, window.innerHeight - oben);
+      const zielMitte = oben + sichtbareHoehe / 2;
+      const rect = element.getBoundingClientRect();
+      return window.scrollY + (rect.top + rect.height / 2 - zielMitte);
+    });
     return true;
   }
 
@@ -3252,25 +3361,21 @@
       tag = elements.content;
       kopf = elements.content.querySelector('.view-day-head');
     }
-    if (kopf) {
-      // 1px unter den Filter ziehen, damit keine Lücke aufblitzt.
-      const top = Math.max(0, tagesKopfTop(tag, kopf) - panelHoehe + 1);
-      window.scrollTo({ top, behavior: 'smooth' });
-      return true;
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    fensterSprung(() => (kopf ? tagesKopfTop(tag, kopf) - panelHoehe + 1 : 0));
     return true;
   }
 
   function scrollZumTagesende() {
+    // Das Ende des Tages, den man gerade ansieht – nicht das Ende der ganzen
+    // Liste. Der Block wird einmal gewählt und für die Korrektur beibehalten.
+    const panelHoehe = elements.filterPanel ? Math.ceil(elements.filterPanel.getBoundingClientRect().height || 0) : 0;
     const bloecke = sichtbareTagesBloecke();
-    const letzter = bloecke[bloecke.length - 1];
-    if (letzter) {
-      const bottom = window.scrollY + letzter.getBoundingClientRect().bottom - window.innerHeight + 96;
-      window.scrollTo({ top: Math.max(0, bottom), behavior: 'smooth' });
-      return true;
-    }
-    window.scrollTo({ top: Math.max(0, document.documentElement.scrollHeight - window.innerHeight), behavior: 'smooth' });
+    const block = (state.nachPersonen || istWochenAnsicht())
+      ? aktiverTagesBlock(bloecke, panelHoehe)
+      : (bloecke[bloecke.length - 1] || elements.content);
+    fensterSprung(() => (block
+      ? window.scrollY + block.getBoundingClientRect().bottom - window.innerHeight + 96
+      : 0));
     return true;
   }
 
@@ -3867,7 +3972,7 @@
   }
 
   function render() {
-    if (state.ganztagObserver) { state.ganztagObserver.disconnect(); state.ganztagObserver = null; }
+    state.ganztagDaten = [];
     renderQuellenStatus();
     renderWarnings();
     if (state.animieren) {
@@ -3890,7 +3995,7 @@
     // späte minHeight-Änderungen würden die Köpfe sichtbar springen lassen.
     const stickyNachlauf = () => {
       filterStickyOffsetAktualisieren();
-      ganztagStickyBeobachten();
+      ganztagMessen();
       personSprungAktualisieren();
     };
     requestAnimationFrame(stickyNachlauf);
@@ -4131,11 +4236,17 @@
     window.addEventListener('pointercancel', zeigerEntfernen);
     window.addEventListener('resize', () => {
       clearTimeout(state.stickyTimer);
-      state.stickyTimer = setTimeout(() => { filterStickyOffsetAktualisieren(); personSprungAktualisieren(); }, 80);
+      state.stickyTimer = setTimeout(() => { filterStickyOffsetAktualisieren(); ganztagMessen(); personSprungAktualisieren(); }, 80);
     });
     window.addEventListener('scroll', () => {
-      // Keine Layout-Messung pro Scroll-Frame: Das Neuberechnen der Klebeabstände
-      // während des Scrollens ließ die fixierten Köpfe sichtbar zittern.
+      // Nur die Ganztag-Höhen folgen dem Scrollweg (ein Frame, dann ein Wert pro Karte).
+      // Die Klebeabstände selbst bleiben in CSS-Variablen, damit nichts zittert.
+      if (state.nachPersonen && state.ganztagDaten.length && !state.ganztagScrollFrame) {
+        state.ganztagScrollFrame = requestAnimationFrame(() => {
+          state.ganztagScrollFrame = 0;
+          ganztagScrollAktualisieren();
+        });
+      }
       if (state.nachPersonen && elements.personenSprungNav && !elements.personenSprungNav.hidden) {
         clearTimeout(state.personSprungTimer);
         state.personSprungTimer = setTimeout(personSprungAktualisieren, 80);
