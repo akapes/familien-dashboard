@@ -1161,7 +1161,9 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   align-self: stretch;
   background: #0f1526;
 }
-.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 2px 0; align-self: stretch; background: #0f1526; }
+.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 4px 0; align-self: stretch; background: #0f1526; }
+/* Beim Runterscrollen werden Ganztags-Termine kompakt (eine Zeile). */
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-zelle { padding: 2px 0; }
 .pdf-kopf {
   display: flex;
   align-items: center;
@@ -1190,27 +1192,54 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .ganztag-item {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  flex-wrap: nowrap;
   max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  padding: 2px 6px 2px 9px;
+  padding: 3px 6px 3px 9px;
   border-radius: 7px;
   background: var(--surface-2);
   font-size: 11px;
   line-height: 1.2;
 }
-/* Titel darf schrumpfen und wird mit … gekürzt, damit der Ganztag eine Zeile bleibt. */
-.ganztag-titel {
+.ganztag-inhalt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ganztag-titel-zeile { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ganztag-titel { font-weight: 700; }
+.ganztag-details { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.ganztag-details .event-meta { margin: 0; display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ganztag-details .week-details { margin: 0; width: 100%; }
+/* Kompakt beim Runterscrollen: eine Zeile, Details ausblenden, Titel kürzen. */
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-item {
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 2px 6px 2px 9px;
+}
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-details { display: none; }
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-titel {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ganztag-item > .source-badge,
-.ganztag-item > .person-chip { flex: 0 0 auto; }
+/* Aufgeklappt (Drauftippen): immer vollständig, auch im kompakten Modus. */
+.zeitachse-ganztag-zeile .ganztag-item.is-expanded,
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-item.is-expanded {
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+  z-index: 5;
+}
+.zeitachse-ganztag-zeile .ganztag-item.is-expanded .ganztag-details,
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-item.is-expanded .ganztag-details { display: flex; }
+.zeitachse-ganztag-zeile .ganztag-item.is-expanded .ganztag-titel,
+.zeitachse-ganztag-zeile.ist-kompakt .ganztag-item.is-expanded .ganztag-titel {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.ganztag-item.ist-aufklappbar { cursor: pointer; }
 .ganztag-item::before {
   content: "";
   position: absolute;
@@ -1744,7 +1773,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .tag-status-panel { margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: rgba(255,255,255,0.025); display:grid; gap:8px; }
 /* In „Nach Personen“ steht der Quellenstatus unter den Namenskästen.
    So schließen die Personenüberschriften direkt an die Tagesüberschrift an. */
-.person-tag-status { margin: 10px 0 0; }
+.person-tag-status { margin: 0 0 10px; }
 .person-tag-status .tag-status-panel { margin: 0; }
 .tag-status-panel.ist-kompakt { padding: 8px 9px; gap: 6px; }
 .tag-status-kopf { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }

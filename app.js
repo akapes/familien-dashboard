@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v114';
+  const APP_VERSION = 'v115';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -153,6 +153,7 @@
     aktivitaet: [],
     notifyEnabled: loadNotifyEnabled(),
     notifiedIds: new Set(),
+    ganztagObserver: null,
     notifyTimer: null
   };
 
@@ -2443,6 +2444,36 @@
     filterStickyOffsetAktualisieren();
   }
 
+  function ganztagStickyBeobachten() {
+    if (state.ganztagObserver) { state.ganztagObserver.disconnect(); state.ganztagObserver = null; }
+    const sentinels = Array.from(elements.content.querySelectorAll('.ganztag-sentinel'));
+    if (!sentinels.length) return;
+    const gruppen = new Map();
+    sentinels.forEach((sentinel) => {
+      const sticky = sentinel.nextElementSibling;
+      if (!sticky || !sticky.classList.contains('zeitachse-kopf-sticky')) return;
+      const top = Math.ceil(parseFloat(getComputedStyle(sticky).top) || 0);
+      if (!gruppen.has(top)) gruppen.set(top, []);
+      gruppen.get(top).push(sentinel);
+    });
+    const items = [];
+    gruppen.forEach((list, top) => {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          const sticky = entry.target.nextElementSibling;
+          const row = sticky?.querySelector('.zeitachse-ganztag-zeile');
+          if (!row) return;
+          // Sentinel oberhalb der Klebelinie = Kopf klebt fest -> kompakt.
+          const stuck = entry.boundingClientRect.top < top - 1;
+          row.classList.toggle('ist-kompakt', stuck);
+        });
+      }, { threshold: [0], rootMargin: `-${top}px 0px 0px 0px` });
+      list.forEach((sentinel) => io.observe(sentinel));
+      items.push(io);
+    });
+    state.ganztagObserver = { disconnect() { items.forEach((o) => o.disconnect()); } };
+  }
+
   function filterStickyOffsetAktualisieren() {
     const panel = elements.filterPanel;
     if (!panel) return;
@@ -2479,6 +2510,7 @@
     // Kein zusätzliches Setzen von position/top per JavaScript: Die Köpfe kleben
     // ausschließlich über die CSS-Variablen. Inline-Werte würden bei jedem Scroll
     // neu geschrieben und die fixierten Köpfe sichtbar zittern lassen.
+    if (prevTop !== `${top}px` || prevDayH !== nextDayH) ganztagStickyBeobachten();
   }
 
   function filterStickyBeobachten() {
@@ -3448,9 +3480,19 @@
   function ganztagKarte(item, gradient) {
     const cancelled = isCancelled(item);
     const badges = statusBadges(item);
-    return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${gradient}">
+    const details = detailsHtml(item, 'week-details');
+    const raum = raumZeile(item, 'week-details');
+    const verbindung = verbindungHinweisHtml(item, 'week-details');
+    const hinweis = (!raum && item.hinweis && !/^in\s+/i.test(item.hinweis))
+      ? `<p class="week-details">${escapeHtml(item.hinweis)}</p>` : '';
+    const meta = `<div class="event-meta">${sourceBadges(item)}${personChips(item)}</div>`;
+    const extra = [meta, details, raum, verbindung || hinweis].filter(Boolean).join('');
+    return `<div class="ganztag-item zeit-item${cancelled ? ' is-cancelled' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} role="button" tabindex="0" aria-expanded="false" style="--person-gradient:${gradient}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
-      <span class="ganztag-titel">${fachTitelHtml(item)}</span>${sourceBadges(item)}${personChips(item)}
+      <div class="ganztag-inhalt">
+        <div class="ganztag-titel-zeile"><span class="ganztag-titel">${fachTitelHtml(item)}</span></div>
+        <div class="ganztag-details">${extra || ''}</div>
+      </div>
     </div>`;
   }
 
@@ -3550,6 +3592,8 @@
     </div>` : '';
     return `<div class="zeitachse-block" data-personen-block="1">
       ${nav}
+      ${statusHtml ? `<div class="person-tag-status">${statusHtml}</div>` : ''}
+      <div class="ganztag-sentinel" aria-hidden="true"></div>
       <div class="zeitachse-kopf-sticky"><div class="zeitachse-wrap zeitachse-wrap-kopf">
         <div class="zeitachse zeitachse-kopf-zeile" style="--spalten:${spalten.length}">
           <div class="skala-kopf" aria-hidden="true"></div>
@@ -3559,7 +3603,6 @@
           ${ganztagZeile}
         </div>` : ''}
       </div></div>
-      ${statusHtml ? `<div class="person-tag-status">${statusHtml}</div>` : ''}
       <div class="zeitachse-wrap zeitachse-wrap-body"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
         ${pdfZeile}
         ${achse}
@@ -3751,7 +3794,7 @@
     const tagesStatus = tagQuellenStatusHtml(tag.key, tag.date, tag.items, { kompakt: istWochenAnsicht() });
 
     if (!tag.items.length) {
-      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}<p class="week-empty">Keine Termine</p>${tagesStatus}</section>`;
+      return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${tagesStatus}<p class="week-empty">Keine Termine</p></section>`;
     }
 
     const normaleSpalten = spalten.map(({ person, items }) => `<section class="person-column">
@@ -3803,9 +3846,9 @@
       ganztag: (item) => ganztagKarte(item, personenGradient({ personen: [person] }))
     }));
 
-    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}
+    return `<section class="person-day${tag.isToday ? ' is-today' : ''}">${kopf}${tagesStatus}
       <div class="normal-ansicht"><div class="people-list">${normaleSpalten}</div></div>
-      ${zeitachseHtml(zeitSpalten, '', tagesStatus)}
+      ${zeitachseHtml(zeitSpalten)}
     </section>`;
   }
 
@@ -3824,6 +3867,7 @@
   }
 
   function render() {
+    if (state.ganztagObserver) { state.ganztagObserver.disconnect(); state.ganztagObserver = null; }
     renderQuellenStatus();
     renderWarnings();
     if (state.animieren) {
@@ -3846,6 +3890,7 @@
     // späte minHeight-Änderungen würden die Köpfe sichtbar springen lassen.
     const stickyNachlauf = () => {
       filterStickyOffsetAktualisieren();
+      ganztagStickyBeobachten();
       personSprungAktualisieren();
     };
     requestAnimationFrame(stickyNachlauf);
@@ -3870,6 +3915,9 @@
   }
 
   function istAllesLesbar(karte) {
+    if (karte.classList.contains('ganztag-item')) {
+      return !karte.querySelector('.ganztag-details')?.textContent.trim();
+    }
     const teile = karte.querySelectorAll('.week-title, .week-details, .event-meta');
     for (const teil of teile) {
       if (getComputedStyle(teil).display === 'none' && teil.textContent.trim()) return false;
@@ -3881,7 +3929,7 @@
 
   // Nur Karten, die beim Antippen tatsächlich mehr Platz bekommen, zeigen die Hand.
   function aufklappbarkeitMarkieren() {
-    elements.content.querySelectorAll('.spalten-zeit .zeit-item').forEach((karte) => {
+    elements.content.querySelectorAll('.spalten-zeit .zeit-item, .ganztag-zelle .ganztag-item.zeit-item').forEach((karte) => {
       const aufklappbar = !istAllesLesbar(karte);
       karte.classList.toggle('ist-aufklappbar', aufklappbar);
       if (aufklappbar) karte.setAttribute('title', 'Antippen zum vollständigen Anzeigen');
@@ -3899,7 +3947,7 @@
   }
 
   function karteVonKlick(event) {
-    const ziel = event.target.closest?.('.spalten-zeit .zeit-item');
+    const ziel = event.target.closest?.('.spalten-zeit .zeit-item, .ganztag-zelle .ganztag-item.zeit-item');
     return ziel && elements.content.contains(ziel) ? ziel : null;
   }
 
@@ -3929,7 +3977,7 @@
     if (state.pinch || state.zeiger.size > 1) return;
     const wrap = event.target.closest?.('.zeitachse-wrap');
     if (!wrap || wrap.scrollWidth <= wrap.clientWidth + 1) return;
-    const karte = event.target.closest?.('.spalten-zeit .zeit-item');
+    const karte = event.target.closest?.('.spalten-zeit .zeit-item, .ganztag-zelle .ganztag-item.zeit-item');
     if (istScrollbarBereich(karte, event)) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const pan = {
