@@ -1044,10 +1044,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse-kopf-zeile .spalten-kopf { align-self: stretch; }
 /* Ganztags-Zeile klebt mit den Namensköpfchen oben; jeder Termin bleibt eine Zeile. */
-.zeitachse-ganztag-zeile {
-  align-items: stretch;
-  border-top: 1px solid rgba(44, 58, 85, .7);
-}
+.zeitachse-ganztag-zeile { align-items: stretch; }
 .zeitachse {
   display: grid;
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
@@ -1161,7 +1158,16 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   align-self: stretch;
   background: #0f1526;
 }
-.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 4px 0; align-self: stretch; background: #0f1526; }
+/* Am Ende bleibt genau eine Zeile je Termin: kein Polster, kein Zwischenraum. */
+.ganztag-zelle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(4px * (1 - var(--p-zeile, 0)));
+  min-height: 0;
+  padding: calc(4px * (1 - var(--p-zeile, 0))) 0;
+  align-self: stretch;
+  background: #0f1526;
+}
 .pdf-kopf {
   display: flex;
   align-items: center;
@@ -1197,7 +1203,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   gap: 4px;
   /* Breite bleibt wie gehabt – nur die Höhe verändert sich beim Scrollen. */
   max-width: 100%;
-  padding: 3px 6px 3px 9px;
+  padding: calc(3px * (1 - var(--p))) 6px calc(3px * (1 - var(--p))) 9px;
   border-radius: 7px;
   background: var(--surface-2);
   font-size: 11px;
@@ -1238,6 +1244,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .ganztag-item.is-expanded,
 .ganztag-item.is-expanded.ist-einzeilig {
   max-height: none !important;
+  padding: 3px 6px 3px 9px;
   overflow: visible;
   z-index: 5;
 }
@@ -1624,6 +1631,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   -webkit-backdrop-filter: blur(8px);
 }
 .sprung-btn:active { transform: scale(.96); }
+.sprung-btn[hidden] { display: none !important; }
+.sprung-btn-zoom { font-size: 13px; font-weight: 800; letter-spacing: -.02em; }
 .sprung-btn:disabled,
 .sprung-btn.is-disabled { opacity: .35; cursor: default; box-shadow: none; filter: grayscale(.3); }
 .sprung-btn:disabled:active,

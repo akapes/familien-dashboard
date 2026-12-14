@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v117';
+  const APP_VERSION = 'v118';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -96,6 +96,7 @@
     notifyBtn: document.getElementById('notifyBtn'),
     jumpStart: document.getElementById('jumpStart'),
     jumpNow: document.getElementById('jumpNow'),
+    zoomReset: document.getElementById('zoomReset'),
     jumpEnd: document.getElementById('jumpEnd'),
     refreshMenuBtn: document.getElementById('refreshMenuBtn'),
     refreshMenu: document.getElementById('refreshMenu'),
@@ -1602,10 +1603,20 @@
     try { localStorage.setItem(NOTIFY_KEY, value ? '1' : '0'); } catch (_) { /* Speicher nicht verfügbar */ }
   }
 
+  function sprungButtonsAktualisieren() {
+    if (elements.jumpNow) {
+      // Die aktuelle Uhrzeit gibt es nur in „Heute“ und „Diese Woche“.
+      const heuteOderAktuelleWoche = state.view === 'today' || state.view === 'week';
+      elements.jumpNow.hidden = !heuteOderAktuelleWoche;
+    }
+    if (elements.zoomReset) elements.zoomReset.hidden = Math.abs(state.zoom - 1) < 0.005;
+  }
+
   function zoomSetzen(wert, speichern = true) {
     const begrenzt = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wert));
     state.zoom = Math.round(begrenzt * 100) / 100;
     document.documentElement.style.setProperty('--ui-zoom', String(state.zoom));
+    sprungButtonsAktualisieren();
     if (!speichern) return;
     try { localStorage.setItem(ZOOM_KEY, String(state.zoom)); } catch (_) { /* Speicher nicht verfügbar */ }
   }
@@ -2470,9 +2481,11 @@
           el.style.removeProperty('--p');
           el.style.removeProperty('--h-exp');
           el.style.removeProperty('--h-min');
+          el.style.setProperty('--p', '1');
           el.classList.add('messe-min');
-          const hMin = Math.max(14, el.offsetHeight);
+          const hMin = Math.max(10, el.offsetHeight);
           el.classList.remove('messe-min');
+          el.style.removeProperty('--p');
           const hExp = Math.max(hMin + 1, el.offsetHeight);
           el.style.setProperty('--h-min', `${hMin}px`);
           el.style.setProperty('--h-exp', `${hExp}px`);
@@ -2481,7 +2494,7 @@
         });
         gruppen.push({ elemente, spanne: Math.max(1, ...elemente.map((d) => d.hExp - d.hMin)) });
       }
-      state.ganztagDaten.push({ sentinel, pinTop, gruppen, summe: gruppen.reduce((sum, g) => sum + g.spanne, 0) });
+      state.ganztagDaten.push({ sentinel, row, pinTop, gruppen, summe: gruppen.reduce((sum, g) => sum + g.spanne, 0) });
     });
     ganztagScrollAktualisieren();
   }
@@ -2489,15 +2502,17 @@
   function ganztagScrollAktualisieren() {
     if (!state.ganztagDaten.length) return;
     state.ganztagDaten.forEach((eintrag) => {
-      const { sentinel, pinTop, gruppen, summe } = eintrag;
+      const { sentinel, row, pinTop, gruppen, summe } = eintrag;
       if (!summe) return;
       // Wie weit ist der Kopf bereits über die Klebelinie hinausgescrollt?
       // Der Sentinel steht davor und ist selbst nicht klebend – sein Abstand
       // zur Klebelinie ist genau dieser Weg.
       const weg = Math.max(0, pinTop - sentinel.getBoundingClientRect().top);
       let verbraucht = 0;
+      let zeilenFortschritt = 0;
       gruppen.forEach(({ elemente, spanne }) => {
         const p = Math.max(0, Math.min(1, (weg - verbraucht) / spanne));
+        zeilenFortschritt = Math.max(zeilenFortschritt, p);
         verbraucht += spanne;
         const wert = p.toFixed(3);
         elemente.forEach(({ el }) => {
@@ -2509,6 +2524,9 @@
           if (el.classList.contains('ist-einzeilig') !== einzeilig) el.classList.toggle('ist-einzeilig', einzeilig);
         });
       });
+      // Auch die Zeile selbst verliert Polster und Abstände – am Ende bleibt
+      // genau eine Textzeile je Termin übrig.
+      row.style.setProperty('--p-zeile', zeilenFortschritt.toFixed(3));
     });
   }
 
@@ -3973,6 +3991,7 @@
 
   function render() {
     state.ganztagDaten = [];
+    sprungButtonsAktualisieren();
     renderQuellenStatus();
     renderWarnings();
     if (state.animieren) {
@@ -4297,6 +4316,10 @@
 
     if (elements.jumpStart) elements.jumpStart.addEventListener('click', scrollZumTagesanfang);
     if (elements.jumpNow) elements.jumpNow.addEventListener('click', scrollZumJetzt);
+    if (elements.zoomReset) elements.zoomReset.addEventListener('click', () => {
+      zoomSetzen(1);
+      toast('Zoom zurückgesetzt');
+    });
     if (elements.jumpEnd) elements.jumpEnd.addEventListener('click', scrollZumTagesende);
     if (elements.personPrev) elements.personPrev.addEventListener('click', () => personSprung(-1));
     if (elements.personNext) elements.personNext.addEventListener('click', () => personSprung(1));
