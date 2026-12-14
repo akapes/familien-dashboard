@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v113';
+  const APP_VERSION = 'v114';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -3450,7 +3450,7 @@
     const badges = statusBadges(item);
     return `<div class="ganztag-item${cancelled ? ' is-cancelled' : ''}${istBeendet(item) ? ' is-vergangen' : ''}${badges ? ' hat-status' : ''}"${endeDaten(item)} style="--person-gradient:${gradient}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
-      ${fachTitelHtml(item)}${sourceBadges(item)}${personChips(item)}
+      <span class="ganztag-titel">${fachTitelHtml(item)}</span>${sourceBadges(item)}${personChips(item)}
     </div>`;
   }
 
@@ -3550,14 +3550,18 @@
     </div>` : '';
     return `<div class="zeitachse-block" data-personen-block="1">
       ${nav}
-      <div class="zeitachse-kopf-sticky"><div class="zeitachse-wrap zeitachse-wrap-kopf"><div class="zeitachse zeitachse-kopf-zeile" style="--spalten:${spalten.length}">
-        <div class="skala-kopf" aria-hidden="true"></div>
-        ${kopfHtml}
-      </div></div></div>
+      <div class="zeitachse-kopf-sticky"><div class="zeitachse-wrap zeitachse-wrap-kopf">
+        <div class="zeitachse zeitachse-kopf-zeile" style="--spalten:${spalten.length}">
+          <div class="skala-kopf" aria-hidden="true"></div>
+          ${kopfHtml}
+        </div>
+        ${ganztagZeile ? `<div class="zeitachse zeitachse-ganztag-zeile" style="--spalten:${spalten.length}">
+          ${ganztagZeile}
+        </div>` : ''}
+      </div></div>
       ${statusHtml ? `<div class="person-tag-status">${statusHtml}</div>` : ''}
       <div class="zeitachse-wrap zeitachse-wrap-body"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
         ${pdfZeile}
-        ${ganztagZeile}
         ${achse}
       </div></div>
     </div>`;

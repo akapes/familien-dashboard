@@ -1043,6 +1043,11 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .zeitachse-kopf-zeile { align-items: stretch; }
 .zeitachse-kopf-zeile .spalten-kopf { align-self: stretch; }
+/* Ganztags-Zeile klebt mit den Namensköpfchen oben; jeder Termin bleibt eine Zeile. */
+.zeitachse-ganztag-zeile {
+  align-items: stretch;
+  border-top: 1px solid rgba(44, 58, 85, .7);
+}
 .zeitachse {
   display: grid;
   grid-template-columns: 52px repeat(var(--spalten), minmax(0, 1fr));
@@ -1156,7 +1161,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   align-self: stretch;
   background: #0f1526;
 }
-.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 4px 0; align-self: stretch; background: #0f1526; }
+.ganztag-zelle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; padding: 2px 0; align-self: stretch; background: #0f1526; }
 .pdf-kopf {
   display: flex;
   align-items: center;
@@ -1187,13 +1192,25 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  padding: 3px 6px 3px 9px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 2px 6px 2px 9px;
   border-radius: 7px;
   background: var(--surface-2);
   font-size: 11px;
   line-height: 1.2;
 }
+/* Titel darf schrumpfen und wird mit … gekürzt, damit der Ganztag eine Zeile bleibt. */
+.ganztag-titel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ganztag-item > .source-badge,
+.ganztag-item > .person-chip { flex: 0 0 auto; }
 .ganztag-item::before {
   content: "";
   position: absolute;
@@ -1211,7 +1228,6 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   left: 0;
   width: 100%;
   transform: translateY(-50%);
-  border-top: 1px solid rgba(124, 156, 255, .22);
   color: var(--muted-2);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
