@@ -1195,8 +1195,8 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   display: inline-flex;
   align-items: flex-start;
   gap: 4px;
-  /* Schmaler: nie breiter als die Spalte und nicht unnötig in die Breite. */
-  max-width: min(100%, 128px);
+  /* Breite bleibt wie gehabt – nur die Höhe verändert sich beim Scrollen. */
+  max-width: 100%;
   padding: 3px 6px 3px 9px;
   border-radius: 7px;
   background: var(--surface-2);
