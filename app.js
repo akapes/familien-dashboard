@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v118';
+  const APP_VERSION = 'v119';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2461,6 +2461,26 @@
     state.ganztagDaten = [];
     if (!state.nachPersonen) return;
     const sentinels = Array.from(elements.content.querySelectorAll('.ganztag-sentinel'));
+
+    // Erst alles in den expandierten Grundzustand bringen. Nur wenn alle
+    // Zeilen gleichzeitig "groß" sind, sind die gemessenen Dokumentpositionen
+    // untereinander vergleichbar.
+    sentinels.forEach((sentinel) => {
+      const sticky = sentinel.nextElementSibling;
+      if (!sticky || !sticky.classList.contains('zeitachse-kopf-sticky')) return;
+      const row = sticky.querySelector('.zeitachse-ganztag-zeile');
+      if (!row) return;
+      row.style.removeProperty('--p-zeile');
+      delete row.dataset.pZeile;
+      row.querySelectorAll('.ganztag-item').forEach((el) => {
+        el.classList.remove('ist-einzeilig', 'messe-min');
+        el.style.removeProperty('--p');
+        el.style.removeProperty('--h-exp');
+        el.style.removeProperty('--h-min');
+        delete el.dataset.p;
+      });
+    });
+
     sentinels.forEach((sentinel) => {
       const sticky = sentinel.nextElementSibling;
       if (!sticky || !sticky.classList.contains('zeitachse-kopf-sticky')) return;
@@ -2494,26 +2514,34 @@
         });
         gruppen.push({ elemente, spanne: Math.max(1, ...elemente.map((d) => d.hExp - d.hMin)) });
       }
-      state.ganztagDaten.push({ sentinel, row, pinTop, gruppen, summe: gruppen.reduce((sum, g) => sum + g.spanne, 0) });
+      // Dokumentposition im expandierten Zustand einfrieren. Beim Scrollen
+      // wird nur noch window.scrollY verrechnet. Früher wurde die Position
+      // jeder Zeile neu gemessen – das Zusammenziehen eines vorherigen Tages
+      // verschob die nexten Messwerte und ließ die Karten zittern.
+      const sentinelDocTop = window.scrollY + sentinel.getBoundingClientRect().top;
+      state.ganztagDaten.push({
+        sentinel, row, pinTop, sentinelDocTop,
+        gruppen,
+        summe: gruppen.reduce((sum, g) => sum + g.spanne, 0)
+      });
     });
     ganztagScrollAktualisieren();
   }
 
   function ganztagScrollAktualisieren() {
     if (!state.ganztagDaten.length) return;
+    // Reine Arithmetik auf dem festen Referenzwert: kein getBoundingClientRect
+    // pro Frame, damit der Scrollstand nicht von Layout-Änderungen abhängt.
     state.ganztagDaten.forEach((eintrag) => {
-      const { sentinel, row, pinTop, gruppen, summe } = eintrag;
+      const { row, pinTop, sentinelDocTop, gruppen, summe } = eintrag;
       if (!summe) return;
-      // Wie weit ist der Kopf bereits über die Klebelinie hinausgescrollt?
-      // Der Sentinel steht davor und ist selbst nicht klebend – sein Abstand
-      // zur Klebelinie ist genau dieser Weg.
-      const weg = Math.max(0, pinTop - sentinel.getBoundingClientRect().top);
+      const weg = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
       let verbraucht = 0;
       let zeilenFortschritt = 0;
       gruppen.forEach(({ elemente, spanne }) => {
         const p = Math.max(0, Math.min(1, (weg - verbraucht) / spanne));
-        zeilenFortschritt = Math.max(zeilenFortschritt, p);
         verbraucht += spanne;
+        zeilenFortschritt = Math.max(zeilenFortschritt, p);
         const wert = p.toFixed(3);
         elemente.forEach(({ el }) => {
           if (el.dataset.p !== wert) {
@@ -2526,7 +2554,11 @@
       });
       // Auch die Zeile selbst verliert Polster und Abstände – am Ende bleibt
       // genau eine Textzeile je Termin übrig.
-      row.style.setProperty('--p-zeile', zeilenFortschritt.toFixed(3));
+      const zeilenWert = zeilenFortschritt.toFixed(3);
+      if (row.dataset.pZeile !== zeilenWert) {
+        row.dataset.pZeile = zeilenWert;
+        row.style.setProperty('--p-zeile', zeilenWert);
+      }
     });
   }
 

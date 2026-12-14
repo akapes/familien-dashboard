@@ -1632,7 +1632,18 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .sprung-btn:active { transform: scale(.96); }
 .sprung-btn[hidden] { display: none !important; }
-.sprung-btn-zoom { font-size: 13px; font-weight: 800; letter-spacing: -.02em; }
+/* Eigene Ecke unten rechts – die Sprungknöpfe links bleiben beim Zoomen stehen. */
+.zoom-reset-btn {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  /* Über den Personen-Sprungknöpfen, immer an derselben Stelle – erscheinen
+     oder Verschwinden verschiebt die linke Sprungleiste nicht. */
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  z-index: 300;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
 .sprung-btn:disabled,
 .sprung-btn.is-disabled { opacity: .35; cursor: default; box-shadow: none; filter: grayscale(.3); }
 .sprung-btn:disabled:active,
