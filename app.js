@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v119';
+  const APP_VERSION = 'v120';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -3549,14 +3549,17 @@
     }
   }
 
-  function personSprungScroll(scroller, left) {
+  function personSprungScroll(scroller, left, zielEl, ankerLinks) {
     if (!scroller) return;
     const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
     const ziel = Math.min(max, Math.max(0, left));
     const wraps = scroller.closest('.zeitachse-block')?.querySelectorAll('.zeitachse-wrap');
     const alle = (wraps && wraps.length) ? Array.from(wraps) : [scroller];
-    // Programmatischer Smooth-Scroll: Sync-Handler kurz sperren, sonst zittert es.
-    state.personSprungProgrammatischBis = Date.now() + 600;
+    // Programmatischer Smooth-Scroll: Sync-Handler während der ganzen
+    // Animation sperren. Wird er zu früh freigegeben, übernimmt ein noch
+    // laufender Wrap den Wert des anderen – die Spalten stehen danach
+    // um einige Pixel versetzt (zu weit rechts).
+    state.personSprungProgrammatischBis = Date.now() + 900;
     alle.forEach((wrap) => { wrap.dataset.syncing = '1'; });
     alle.forEach((wrap) => wrap.scrollTo({ left: ziel, behavior: 'smooth' }));
     clearTimeout(state.personSprungTimer);
@@ -3565,12 +3568,41 @@
       if (erledigt) return;
       erledigt = true;
       scroller.removeEventListener('scrollend', fertig);
-      alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
-      state.personSprungProgrammatischBis = 0;
-      personSprungAktualisieren();
+      // Einmal still nachjustieren. Der Zielkopf liegt im Kopfwrapper, der
+      // gescrollte Bereich im Body-Wrapper; weichen beide um wenige Pixel
+      // ab, landet die Spalte sonst neben dem Anker. Danach alle Wrapper auf
+      // exakt denselben Wert setzen, damit Kopf und Körper wieder fluchten.
+      let endwert = ziel;
+      if (zielEl && Number.isFinite(ankerLinks)) {
+        // Beim Messen die Body-Spalte nehmen: sie liegt im selben Wrapper wie
+        // der gesetzte scrollLeft. Der Kopf darf nicht als Maßstab dienen,
+        // sonst wird ein vorhandener Versatz dauerhaft übernommen.
+        let messEl = zielEl;
+        const index = zielEl.dataset?.personSpalte;
+        if (index !== undefined) {
+          const blockEl = scroller.closest('.zeitachse-block');
+          const bodySpalte = blockEl && Array.from(blockEl.querySelectorAll('.spalten-zeit'))
+            .find((el) => el.style.getPropertyValue('--spalte').trim() === index);
+          if (bodySpalte) messEl = bodySpalte;
+        }
+        const abweichung = messEl.getBoundingClientRect().left - ankerLinks;
+        if (Math.abs(abweichung) > 1) {
+          const maxK = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+          endwert = Math.min(maxK, Math.max(0, scroller.scrollLeft + abweichung));
+        }
+      }
+      alle.forEach((wrap) => {
+        wrap.dataset.syncing = '1';
+        if (Math.abs(wrap.scrollLeft - endwert) > 0.5) wrap.scrollLeft = endwert;
+      });
+      requestAnimationFrame(() => {
+        alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
+        state.personSprungProgrammatischBis = 0;
+        personSprungAktualisieren();
+      });
     };
     scroller.addEventListener('scrollend', fertig, { once: true });
-    state.personSprungTimer = setTimeout(fertig, 450);
+    state.personSprungTimer = setTimeout(fertig, 650);
   }
 
   function personSprung(richtung) {
@@ -3583,7 +3615,7 @@
     // Ganz nach links.
     if (richtung < 0 && zielIndex <= 0) {
       if (typ === 'zeit' && scroller) {
-        personSprungScroll(scroller, 0);
+        personSprungScroll(scroller, 0, ziele[0], ankerLinks);
       } else {
         state.personSprungProgrammatischBis = Date.now() + 420;
         window.scrollTo({ top: window.scrollY, left: 0, behavior: 'smooth' });
@@ -3596,7 +3628,7 @@
     // Letzte Person: immer bis zum maximal möglichen rechten Anschlag.
     if (richtung > 0 && zielIndex >= ziele.length - 1) {
       if (typ === 'zeit' && scroller) {
-        personSprungScroll(scroller, maxScroll);
+        personSprungScroll(scroller, maxScroll, ziele[ziele.length - 1], ankerLinks);
       } else {
         const maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
         state.personSprungProgrammatischBis = Date.now() + 420;
@@ -3617,7 +3649,7 @@
         const wrapRect = wrap.getBoundingClientRect();
         const zielRect = ziel.getBoundingClientRect();
         const delta = zielRect.left - wrapRect.left - ankerLinks;
-        personSprungScroll(wrap, wrap.scrollLeft + delta);
+        personSprungScroll(wrap, wrap.scrollLeft + delta, ziel, ankerLinks);
       }
       return;
     }
