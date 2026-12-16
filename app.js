@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v120';
+  const APP_VERSION = 'v121';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -3142,7 +3142,7 @@
         <span class="quellen-kopf-titel">Datenquellen &amp; Hinweise</span>
         <span class="quellen-kopf-hinweis">${escapeHtml(formatShortDate(datum))}</span>
       </div>
-      <details class="quellen-details">
+      <details class="quellen-details" data-quellen-tag="${escapeHtml(key)}">
         <summary class="quellen-zusammenfassung" title="${escapeHtml(zusammen.text)} · Antippen für Einzelheiten">
           <span class="quelle-ampel ${zusammen.ampel.klasse}" title="${escapeHtml(zusammen.ampel.label)}">${zusammen.ampel.icon}</span>
           <span class="quellen-zusammenfassung-text">${escapeHtml(zusammen.text)}</span>
@@ -4054,9 +4054,23 @@
   }
 
   function render() {
+    // Scroll-Position und offene Ampel-Details über das Neuzeichnen retten.
+    // Sonst springt die Seite nach oben (innerHTML leert kurz den Inhalt)
+    // und geöffnete Details klappen wieder zu.
+    const scrollY = window.scrollY;
+    const offeneQuellen = new Set(
+      Array.from(document.querySelectorAll('.quellen-details[open][data-quellen-tag]'))
+        .map((el) => el.getAttribute('data-quellen-tag'))
+        .filter(Boolean)
+    );
+    const globaleQuellenOffen = !!elements.quellenSection?.querySelector('.quellen-details')?.open;
+
     state.ganztagDaten = [];
     sprungButtonsAktualisieren();
     renderQuellenStatus();
+    // Globalen Quellen-Status (oben) wieder so öffnen, wie er war.
+    const globalDetails = elements.quellenSection?.querySelector('.quellen-details');
+    if (globalDetails && globaleQuellenOffen) globalDetails.open = true;
     renderWarnings();
     if (state.animieren) {
       state.animieren = false;
@@ -4069,19 +4083,37 @@
     if (state.nachPersonen) renderPeople();
     else if (istWochenAnsicht()) renderWeek();
     else renderDay(state.view);
+    // Offene Ampel-Details pro Tag wiederherstellen.
+    if (offeneQuellen.size) {
+      elements.content.querySelectorAll('.quellen-details[data-quellen-tag]').forEach((el) => {
+        if (offeneQuellen.has(el.getAttribute('data-quellen-tag'))) el.open = true;
+      });
+    }
     aufklappbarkeitMarkieren();
     filterStickyOffsetAktualisieren();
     zeitachsenScrollSyncInit();
     personSprungAktualisieren();
-    // Nur den Klebe-Abstand nachmessen (Filterhöhe/Schriften). Die Kopfzeilen
-    // bekommen ihre gleiche Höhe bereits über das Grid (align-items: stretch);
-    // späte minHeight-Änderungen würden die Köpfe sichtbar springen lassen.
+    // Ganztag-Höhen sofort messen, damit kein Zwischen-Frame "alles groß"
+    // sichtbar wird (das war der sichtbare Sprung/Zitter-Eindruck).
+    ganztagMessen();
+    // Scroll erst nach dem Neuaufbau zurücksetzen.
+    if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
+    // Ein Nachlauf für späte Layout-Änderungen (Schriften, Umbruch).
+    // filterStickyOffsetAktualisieren misst Ganztag nur neu, wenn sich
+    // Klebeabstände wirklich geändert haben – kein unnötiges Doppel-Messen.
     const stickyNachlauf = () => {
+      const vorher = document.documentElement.style.getPropertyValue('--filter-sticky-top')
+        + '|' + document.documentElement.style.getPropertyValue('--person-day-head-h');
       filterStickyOffsetAktualisieren();
-      ganztagMessen();
+      const nachher = document.documentElement.style.getPropertyValue('--filter-sticky-top')
+        + '|' + document.documentElement.style.getPropertyValue('--person-day-head-h');
+      if (nachher !== vorher) ganztagMessen();
       personSprungAktualisieren();
     };
-    requestAnimationFrame(stickyNachlauf);
+    requestAnimationFrame(() => {
+      if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
+      stickyNachlauf();
+    });
     setTimeout(stickyNachlauf, 350);
   }
 
@@ -4690,14 +4722,23 @@
 
       const vorher = await veroeffentlichterStand();
       button.textContent = 'Starte Abgleich …';
-      aktivitaet(`Abgleich wird gestartet (kompletter Import): ${gewaehlte.join(', ')} ausgewählt; remote werden Kalender, MNSpro und Vertretungs-PDF geprüft.`);
+      const nurTeil = !(auswahl.kalender && auswahl.mnspro && auswahl.pdf);
+      aktivitaet(`Abgleich wird gestartet${nurTeil ? ` (angefordert: ${gewaehlte.join(', ')})` : ''}: remote werden Kalender, MNSpro und Vertretungs-PDF komplett geprüft.`);
       if (!(await syncStarten(ziel))) {
         toast('Abgleich konnte nicht gestartet werden – Adresse prüfen.');
-        versuchMerken('kalender', false); versuchMerken('mnspro', false); versuchMerken('pdf', false);
+        if (auswahl.kalender) versuchMerken('kalender', false);
+        if (auswahl.mnspro) versuchMerken('mnspro', false);
+        if (auswahl.pdf) versuchMerken('pdf', false);
         render();
         return;
       }
       localStorage.setItem(SYNC_START_KEY, String(Date.now()));
+      if (auswahl.kalender) versuchMerken('kalender', true);
+      if (auswahl.mnspro) versuchMerken('mnspro', true);
+      if (auswahl.pdf) versuchMerken('pdf', true);
+      render();
+      button.disabled = true;
+      miniRefreshButtons(true);
       button.textContent = 'Warte auf Daten …';
       aktivitaet('Abgleich läuft – warte auf neue veröffentlichte Daten (Kalender/MNSpro/Vertretungs-PDF) …');
       if (await aufNeuenStandWarten(vorher, button, beschriftung)) {
@@ -4706,7 +4747,8 @@
         toast('Neue Daten geladen.');
       } else {
         aktivitaet('Abgleich gestartet (noch keine neuen Daten erkannt).');
-        toast('Abgleich gestartet – neue Daten erscheinen in etwa 1–2 Minuten.');
+        await loadData(true);
+        toast('Abgleich gestartet – neue Daten erscheinen in etwa 1–2 Minuten. Ansicht wurde neu geladen.');
       }
     } catch (error) {
       aktivitaet('Aktualisierung fehlgeschlagen.');
