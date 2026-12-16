@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v121';
+  const APP_VERSION = 'v122';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -157,6 +157,9 @@
     ganztagDaten: [],
     ganztagScrollFrame: 0,
     ganztagMessTimer: 0,
+    personSprungTimer: 0,
+    personSprungRaf: 0,
+    personSprungProgrammatischBis: 0,
     notifyTimer: null
   };
 
@@ -3555,28 +3558,36 @@
     const ziel = Math.min(max, Math.max(0, left));
     const wraps = scroller.closest('.zeitachse-block')?.querySelectorAll('.zeitachse-wrap');
     const alle = (wraps && wraps.length) ? Array.from(wraps) : [scroller];
-    // Programmatischer Smooth-Scroll: Sync-Handler während der ganzen
-    // Animation sperren. Wird er zu früh freigegeben, übernimmt ein noch
-    // laufender Wrap den Wert des anderen – die Spalten stehen danach
-    // um einige Pixel versetzt (zu weit rechts).
-    state.personSprungProgrammatischBis = Date.now() + 900;
+    // Nur den Body-Wrapper animieren. Den anderen Wrapper per Frame
+    // nachführen. Zwei unabhängige smooth-Scrolls liefen auf dem Handy
+    // auseinander und sprangen nach dem Loslassen wieder zurück.
+    state.personSprungProgrammatischBis = Date.now() + 1200;
     alle.forEach((wrap) => { wrap.dataset.syncing = '1'; });
-    alle.forEach((wrap) => wrap.scrollTo({ left: ziel, behavior: 'smooth' }));
+    scroller.scrollTo({ left: ziel, behavior: 'smooth' });
     clearTimeout(state.personSprungTimer);
     let erledigt = false;
+
+    const syncFolgen = () => {
+      if (erledigt) return;
+      alle.forEach((wrap) => {
+        if (wrap === scroller) return;
+        if (Math.abs(wrap.scrollLeft - scroller.scrollLeft) > 0.5) wrap.scrollLeft = scroller.scrollLeft;
+      });
+      state.personSprungRaf = requestAnimationFrame(syncFolgen);
+    };
+    cancelAnimationFrame(state.personSprungRaf || 0);
+    state.personSprungRaf = requestAnimationFrame(syncFolgen);
+
     const fertig = () => {
       if (erledigt) return;
       erledigt = true;
       scroller.removeEventListener('scrollend', fertig);
-      // Einmal still nachjustieren. Der Zielkopf liegt im Kopfwrapper, der
-      // gescrollte Bereich im Body-Wrapper; weichen beide um wenige Pixel
-      // ab, landet die Spalte sonst neben dem Anker. Danach alle Wrapper auf
-      // exakt denselben Wert setzen, damit Kopf und Körper wieder fluchten.
-      let endwert = ziel;
+      cancelAnimationFrame(state.personSprungRaf || 0);
+      state.personSprungRaf = 0;
+      // Einmal still nachjustieren. Gemessen wird die Body-Spalte (derselbe
+      // Wrapper wie scrollLeft), damit Kopf/Body nicht versetzt enden.
+      let endwert = Math.min(max, Math.max(0, scroller.scrollLeft));
       if (zielEl && Number.isFinite(ankerLinks)) {
-        // Beim Messen die Body-Spalte nehmen: sie liegt im selben Wrapper wie
-        // der gesetzte scrollLeft. Der Kopf darf nicht als Maßstab dienen,
-        // sonst wird ein vorhandener Versatz dauerhaft übernommen.
         let messEl = zielEl;
         const index = zielEl.dataset?.personSpalte;
         if (index !== undefined) {
@@ -3593,7 +3604,7 @@
       }
       alle.forEach((wrap) => {
         wrap.dataset.syncing = '1';
-        if (Math.abs(wrap.scrollLeft - endwert) > 0.5) wrap.scrollLeft = endwert;
+        wrap.scrollLeft = endwert;
       });
       requestAnimationFrame(() => {
         alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
@@ -3602,7 +3613,7 @@
       });
     };
     scroller.addEventListener('scrollend', fertig, { once: true });
-    state.personSprungTimer = setTimeout(fertig, 650);
+    state.personSprungTimer = setTimeout(fertig, 700);
   }
 
   function personSprung(richtung) {
