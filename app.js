@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v122';
+  const APP_VERSION = 'v123';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -1172,19 +1172,14 @@
         .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
         .slice(0, TRANSIT_MAX_ABFRAGEN);
       let geaendert = false;
-      for (const [nummer, fahrt] of offen.entries()) {
+      for (const fahrt of offen) {
         const gecacht = cachedVerbindung(fahrt);
         if (gecacht) {
           verbindungAnwenden(fahrt, gecacht);
           geaendert = true;
         } else {
-          await verbindungFuerItem(fahrt, { neuZeichnen: false });
+          await verbindungFuerItem(fahrt, { neuZeichnen: false, startZeichnen: false });
           geaendert = true;
-        }
-        // Schon während des Ladens sichtbar machen, nicht erst nach allen.
-        if (geaendert && (nummer + 1) % 3 === 0) {
-          render();
-          geaendert = false;
         }
       }
       if (geaendert) render();
@@ -4066,8 +4061,9 @@
 
   function render() {
     // Scroll-Position und offene Ampel-Details über das Neuzeichnen retten.
-    // Sonst springt die Seite nach oben (innerHTML leert kurz den Inhalt)
-    // und geöffnete Details klappen wieder zu.
+    // Wichtig: Nur sofort nach dem DOM-Umbau zurücksetzen. Kein späterer
+    // rAF/Timer darf die Position erneut setzen – sonst kämpft er gegen
+    // echtes Nutzerscrollen (und gegen den Personen-Sprung).
     const scrollY = window.scrollY;
     const offeneQuellen = new Set(
       Array.from(document.querySelectorAll('.quellen-details[open][data-quellen-tag]'))
@@ -4107,11 +4103,10 @@
     // Ganztag-Höhen sofort messen, damit kein Zwischen-Frame "alles groß"
     // sichtbar wird (das war der sichtbare Sprung/Zitter-Eindruck).
     ganztagMessen();
-    // Scroll erst nach dem Neuaufbau zurücksetzen.
+    // Nur der DOM-Umbau selbst darf die Position verschieben. Danach nicht
+    // mehr eingreifen – sonst holt ein späterer Render den Nutzer wieder hoch.
     if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
     // Ein Nachlauf für späte Layout-Änderungen (Schriften, Umbruch).
-    // filterStickyOffsetAktualisieren misst Ganztag nur neu, wenn sich
-    // Klebeabstände wirklich geändert haben – kein unnötiges Doppel-Messen.
     const stickyNachlauf = () => {
       const vorher = document.documentElement.style.getPropertyValue('--filter-sticky-top')
         + '|' + document.documentElement.style.getPropertyValue('--person-day-head-h');
@@ -4121,10 +4116,7 @@
       if (nachher !== vorher) ganztagMessen();
       personSprungAktualisieren();
     };
-    requestAnimationFrame(() => {
-      if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
-      stickyNachlauf();
-    });
+    requestAnimationFrame(stickyNachlauf);
     setTimeout(stickyNachlauf, 350);
   }
 
