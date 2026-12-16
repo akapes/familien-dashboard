@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v123';
+  const APP_VERSION = 'v124';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -4065,6 +4065,8 @@
     // rAF/Timer darf die Position erneut setzen – sonst kämpft er gegen
     // echtes Nutzerscrollen (und gegen den Personen-Sprung).
     const scrollY = window.scrollY;
+    const scrollX = window.scrollX;
+    const horizontaleScrolls = Array.from(elements.content.querySelectorAll('.zeitachse-wrap-body')).map((el) => el.scrollLeft);
     const offeneQuellen = new Set(
       Array.from(document.querySelectorAll('.quellen-details[open][data-quellen-tag]'))
         .map((el) => el.getAttribute('data-quellen-tag'))
@@ -4105,7 +4107,23 @@
     ganztagMessen();
     // Nur der DOM-Umbau selbst darf die Position verschieben. Danach nicht
     // mehr eingreifen – sonst holt ein späterer Render den Nutzer wieder hoch.
-    if (Math.abs(window.scrollY - scrollY) > 2) window.scrollTo(0, scrollY);
+    if (Math.abs(window.scrollY - scrollY) > 2 || Math.abs(window.scrollX - scrollX) > 2) {
+      window.scrollTo(scrollX, scrollY);
+    }
+    const neueHorizontale = Array.from(elements.content.querySelectorAll('.zeitachse-wrap-body'));
+    neueHorizontale.forEach((el, index) => {
+      const left = horizontaleScrolls[index];
+      if (!Number.isFinite(left)) return;
+      const max = Math.max(0, el.scrollWidth - el.clientWidth);
+      const ziel = Math.min(max, Math.max(0, left));
+      const block = el.closest('.zeitachse-block');
+      const wraps = block ? Array.from(block.querySelectorAll('.zeitachse-wrap')) : [el];
+      wraps.forEach((wrap) => {
+        wrap.dataset.syncing = '1';
+        wrap.scrollLeft = ziel;
+        wrap.dataset.syncing = '0';
+      });
+    });
     // Ein Nachlauf für späte Layout-Änderungen (Schriften, Umbruch).
     const stickyNachlauf = () => {
       const vorher = document.documentElement.style.getPropertyValue('--filter-sticky-top')
