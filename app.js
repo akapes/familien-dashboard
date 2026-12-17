@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v131';
+  const APP_VERSION = 'v132-debug';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2553,6 +2553,8 @@
       // Expandierte Gesamthöhe der Zeile merken, damit der Platzhalter die
       // Seitenhöhe stabil hält (kein Scroll-Klemm-Effekt beim Schrumpfen).
       const rowHExp = row.getBoundingClientRect().height;
+      const kopf = row.querySelector('.ganztag-kopf');
+      if (kopf) kopf.textContent = `Ganztag 0.000 0/${Math.round(sentinelDocTop - pinTop)}`;
       state.ganztagDaten.push({ sentinel, row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp });
     });
     ganztagScrollAktualisieren();
@@ -2584,6 +2586,8 @@
         row.dataset.pZeile = wert;
         row.style.setProperty('--p-zeile', wert);
       }
+      const kopf = row.querySelector('.ganztag-kopf');
+      if (kopf) kopf.textContent = `Ganztag ${wert} ${Math.round(weg)}/${Math.round(sentinelDocTop - pinTop)}`;
       // Platzhalter gleicht die geschrumpfte Höhe aus, damit die Seitenhöhe
       // stabil bleibt und scrollY nicht vom Browser geklemmt wird.
       if (spacer) {
