@@ -1234,6 +1234,7 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ganztag-item.ist-einzeilig .ganztag-details { display: none; }
 /* Messzustand: minimale Ein-Zeilen-Höhe, ohne dauerhaft zu kleben. */
 .ganztag-item.messe-min .ganztag-details { display: none; }
 .ganztag-item.messe-min .ganztag-titel {

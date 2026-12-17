@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v134';
+  const APP_VERSION = 'v135-debug';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2594,6 +2594,11 @@
         const verloren = Math.max(0, (rowHExp || rowHNow) - rowHNow);
         const h = `${Math.round(verloren)}px`;
         if (spacer.style.height !== h) spacer.style.height = h;
+      }
+      const kopf = row.querySelector('.ganztag-kopf');
+      if (kopf) {
+        const hs = eintraege.map(({el}) => `${Math.round(el.offsetHeight)}|${el.style.getPropertyValue('--h-min')}|${el.style.getPropertyValue('--h-exp')}|${el.style.getPropertyValue('--p')}`).join(' ; ');
+        kopf.textContent = `G n=${eintraege.length} p=${wert} [${hs}]`;
       }
     });
   }
