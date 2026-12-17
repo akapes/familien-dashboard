@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v128';
+  const APP_VERSION = 'v129';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2505,6 +2505,8 @@
       if (!row) return;
       row.style.removeProperty('--p-zeile');
       delete row.dataset.pZeile;
+      const spacer0 = sticky.nextElementSibling?.classList?.contains('ganztag-spacer') ? sticky.nextElementSibling : null;
+      if (spacer0) spacer0.style.height = '0px';
       row.querySelectorAll('.ganztag-item').forEach((el) => {
         el.classList.remove('ist-einzeilig', 'messe-min');
         el.style.removeProperty('--p');
@@ -2545,7 +2547,11 @@
       const spanne = Math.max(1, ...eintraege.map((e) => e.spanne));
       // Dokumentposition im expandierten Zustand einfrieren.
       const sentinelDocTop = window.scrollY + sentinel.getBoundingClientRect().top;
-      state.ganztagDaten.push({ sentinel, row, pinTop, sentinelDocTop, eintraege, spanne });
+      const spacer = sticky.nextElementSibling?.classList?.contains('ganztag-spacer') ? sticky.nextElementSibling : null;
+      // Expandierte Gesamthöhe der Zeile merken, damit der Platzhalter die
+      // Seitenhöhe stabil hält (kein Scroll-Klemm-Effekt beim Schrumpfen).
+      const rowHExp = row.getBoundingClientRect().height;
+      state.ganztagDaten.push({ sentinel, row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp });
     });
     ganztagScrollAktualisieren();
   }
@@ -2554,26 +2560,15 @@
     if (!state.ganztagDaten.length) return;
     // Reine Arithmetik auf dem festen Referenzwert: kein getBoundingClientRect
     // pro Frame, damit der Scrollstand nicht von Layout-Änderungen abhängt.
-    const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     state.ganztagDaten.forEach((eintrag) => {
-      const { row, pinTop, sentinelDocTop, eintraege, spanne } = eintrag;
+      const { row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp } = eintrag;
       if (!spanne || !eintraege.length) return;
       const roh = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
-      // Wenn das Schrumpfen die Seite so weit verkürzt, dass der Browser
-      // scrollY einklemmt, würde p wieder kleiner -> Karte wächst -> Seite
-      // wird länger -> p wieder größer: Zittern/Sperre. Deshalb am unteren
-      // Rand nicht zurückfedern; echtes Hochscrollen bleibt möglich.
-      const letzter = eintrag._weg ?? roh;
-      const amUnterrand = window.scrollY >= maxScrollY - 2;
+      // Monoton: beim Hochscrollen zurück, beim Runterscrollen nie durch
+      // Browser-Klemmung wieder kleiner werden.
+      const letzter = eintrag._weg ?? 0;
       const scrollDelta = window.scrollY - (eintrag._lastY ?? window.scrollY);
-      const echtesHochscrollen = scrollDelta < -2;
-      let weg = roh;
-      if (echtesHochscrollen) {
-        weg = roh;
-      } else if (roh < letzter && (amUnterrand || Math.abs(scrollDelta) < 2)) {
-        // Nur halten, wenn der Rückgang wahrscheinlich vom Klemm-Effekt kommt.
-        weg = letzter;
-      }
+      const weg = (scrollDelta < -2) ? roh : Math.max(roh, letzter);
       eintrag._weg = weg;
       eintrag._lastY = window.scrollY;
 
@@ -2592,6 +2587,14 @@
       if (row.dataset.pZeile !== wert) {
         row.dataset.pZeile = wert;
         row.style.setProperty('--p-zeile', wert);
+      }
+      // Platzhalter gleicht die geschrumpfte Höhe aus, damit die Seitenhöhe
+      // stabil bleibt und scrollY nicht vom Browser geklemmt wird.
+      if (spacer) {
+        const rowHNow = row.getBoundingClientRect().height;
+        const verloren = Math.max(0, (rowHExp || rowHNow) - rowHNow);
+        const h = `${Math.round(verloren)}px`;
+        if (spacer.style.height !== h) spacer.style.height = h;
       }
     });
   }
@@ -3848,6 +3851,7 @@
           ${ganztagZeile}
         </div>` : ''}
       </div></div>
+      ${ganztagZeile ? '<div class="ganztag-spacer" aria-hidden="true"></div>' : ''}
       <div class="zeitachse-wrap zeitachse-wrap-body"><div class="zeitachse" style="--spalten:${spalten.length}${hoeheStil}">
         ${pdfZeile}
         ${achse}
