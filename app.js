@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v135-debug';
+  const APP_VERSION = 'v136-debug';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2598,7 +2598,25 @@
       const kopf = row.querySelector('.ganztag-kopf');
       if (kopf) {
         const hs = eintraege.map(({el}) => `${Math.round(el.offsetHeight)}|${el.style.getPropertyValue('--h-min')}|${el.style.getPropertyValue('--h-exp')}|${el.style.getPropertyValue('--p')}`).join(' ; ');
-        kopf.textContent = `G n=${eintraege.length} p=${wert} [${hs}]`;
+        const txt = `G n=${eintraege.length} p=${wert} [${hs}]`;
+        kopf.textContent = txt;
+        let btn = row.querySelector('.dbg-copy');
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'dbg-copy';
+          btn.textContent = 'Kopieren';
+          btn.style.cssText = 'display:block;margin-top:4px;font-size:10px;padding:2px 6px;border:1px solid #888;border-radius:6px;background:#222;color:#fff;';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const t = kopf.getAttribute('data-dbg') || kopf.textContent || '';
+            navigator.clipboard?.writeText(t).catch(() => {});
+            btn.textContent = 'Kopiert';
+            setTimeout(() => { btn.textContent = 'Kopieren'; }, 900);
+          });
+          kopf.appendChild(btn);
+        }
+        kopf.setAttribute('data-dbg', txt);
       }
     });
   }
