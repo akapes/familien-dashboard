@@ -1,6 +1,6 @@
 /* Familien-Dashboard Service Worker – funktioniert auch unter einem GitHub-Pages-Unterpfad. */
 
-const VERSION = 'familien-dashboard-v136-debug';
+const VERSION = 'familien-dashboard-v137';
 const SCOPE = self.registration.scope;
 
 const APP_SHELL = [
