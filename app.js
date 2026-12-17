@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v126';
+  const APP_VERSION = 'v127';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2519,44 +2519,33 @@
       if (!sticky || !sticky.classList.contains('zeitachse-kopf-sticky')) return;
       const row = sticky.querySelector('.zeitachse-ganztag-zeile');
       if (!row) return;
-      // Alle Personenspalten gleichzeitig: index 0 zuerst, dann index 1 usw.
-      const zellen = Array.from(row.querySelectorAll('.ganztag-zelle'));
-      const proSpalte = zellen.map((zelle) => Array.from(zelle.querySelectorAll('.ganztag-item')));
-      const anzahl = Math.max(0, ...proSpalte.map((liste) => liste.length));
-      if (!anzahl) return;
+      const items = Array.from(row.querySelectorAll('.ganztag-item'));
+      if (!items.length) return;
       const pinTop = Math.ceil(parseFloat(getComputedStyle(sticky).top) || 0);
-      const gruppen = [];
-      for (let index = 0; index < anzahl; index += 1) {
-        const elemente = proSpalte.map((liste) => liste[index]).filter(Boolean).map((el) => {
-          // Unabhängig vom aktuellen Scrollstand messen: erst alle Progress-
-          // Werte und Höhen entfernen, dann beide Zustände auslesen.
-          el.classList.remove('ist-einzeilig');
-          el.style.removeProperty('--p');
-          el.style.removeProperty('--h-exp');
-          el.style.removeProperty('--h-min');
-          el.style.setProperty('--p', '1');
-          el.classList.add('messe-min');
-          const hMin = Math.max(10, el.offsetHeight);
-          el.classList.remove('messe-min');
-          el.style.removeProperty('--p');
-          const hExp = Math.max(hMin + 1, el.offsetHeight);
-          el.style.setProperty('--h-min', `${hMin}px`);
-          el.style.setProperty('--h-exp', `${hExp}px`);
-          el.style.setProperty('--p', '0');
-          return { el, hExp, hMin };
-        });
-        gruppen.push({ elemente, spanne: Math.max(1, ...elemente.map((d) => d.hExp - d.hMin)) });
-      }
-      // Dokumentposition im expandierten Zustand einfrieren. Beim Scrollen
-      // wird nur noch window.scrollY verrechnet. Früher wurde die Position
-      // jeder Zeile neu gemessen – das Zusammenziehen eines vorherigen Tages
-      // verschob die nexten Messwerte und ließ die Karten zittern.
-      const sentinelDocTop = window.scrollY + sentinel.getBoundingClientRect().top;
-      state.ganztagDaten.push({
-        sentinel, row, pinTop, sentinelDocTop,
-        gruppen,
-        summe: gruppen.reduce((sum, g) => sum + g.spanne, 0)
+      // Ein gemeinsamer Scrollweg für alle Ganztag-Karten dieser Zeile:
+      // jede Karte schrumpft gleichmäßig bis auf eine Zeile. Dadurch gibt es
+      // keinen Reihenfolge-Effekt (erste Karte fertig, zweite wackelt) und
+      // keine Abhängigkeit zwischen Personenspalten.
+      const eintraege = items.map((el) => {
+        el.classList.remove('ist-einzeilig');
+        el.style.removeProperty('--p');
+        el.style.removeProperty('--h-exp');
+        el.style.removeProperty('--h-min');
+        el.style.setProperty('--p', '1');
+        el.classList.add('messe-min');
+        const hMin = Math.max(10, el.offsetHeight);
+        el.classList.remove('messe-min');
+        el.style.removeProperty('--p');
+        const hExp = Math.max(hMin + 1, el.offsetHeight);
+        el.style.setProperty('--h-min', `${hMin}px`);
+        el.style.setProperty('--h-exp', `${hExp}px`);
+        el.style.setProperty('--p', '0');
+        return { el, spanne: Math.max(1, hExp - hMin) };
       });
+      const spanne = Math.max(1, ...eintraege.map((e) => e.spanne));
+      // Dokumentposition im expandierten Zustand einfrieren.
+      const sentinelDocTop = window.scrollY + sentinel.getBoundingClientRect().top;
+      state.ganztagDaten.push({ sentinel, row, pinTop, sentinelDocTop, eintraege, spanne });
     });
     ganztagScrollAktualisieren();
   }
@@ -2566,31 +2555,24 @@
     // Reine Arithmetik auf dem festen Referenzwert: kein getBoundingClientRect
     // pro Frame, damit der Scrollstand nicht von Layout-Änderungen abhängt.
     state.ganztagDaten.forEach((eintrag) => {
-      const { row, pinTop, sentinelDocTop, gruppen, summe } = eintrag;
-      if (!summe) return;
+      const { row, pinTop, sentinelDocTop, eintraege, spanne } = eintrag;
+      if (!spanne || !eintraege.length) return;
       const weg = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
-      let verbraucht = 0;
-      let zeilenFortschritt = 0;
-      gruppen.forEach(({ elemente, spanne }) => {
-        const p = Math.max(0, Math.min(1, (weg - verbraucht) / spanne));
-        verbraucht += spanne;
-        zeilenFortschritt = Math.max(zeilenFortschritt, p);
-        const wert = p.toFixed(3);
-        elemente.forEach(({ el }) => {
-          if (el.dataset.p !== wert) {
-            el.dataset.p = wert;
-            el.style.setProperty('--p', wert);
-          }
-          const einzeilig = p > 0.82;
-          if (el.classList.contains('ist-einzeilig') !== einzeilig) el.classList.toggle('ist-einzeilig', einzeilig);
-        });
+      const p = Math.max(0, Math.min(1, weg / spanne));
+      const wert = p.toFixed(3);
+      eintraege.forEach(({ el }) => {
+        if (el.dataset.p !== wert) {
+          el.dataset.p = wert;
+          el.style.setProperty('--p', wert);
+        }
+        const einzeilig = p > 0.82;
+        if (el.classList.contains('ist-einzeilig') !== einzeilig) el.classList.toggle('ist-einzeilig', einzeilig);
       });
       // Auch die Zeile selbst verliert Polster und Abstände – am Ende bleibt
-      // genau eine Textzeile je Termin übrig.
-      const zeilenWert = zeilenFortschritt.toFixed(3);
-      if (row.dataset.pZeile !== zeilenWert) {
-        row.dataset.pZeile = zeilenWert;
-        row.style.setProperty('--p-zeile', zeilenWert);
+      // genau eine Textzeile je Termin übrig (max. Anzahl pro Person).
+      if (row.dataset.pZeile !== wert) {
+        row.dataset.pZeile = wert;
+        row.style.setProperty('--p-zeile', wert);
       }
     });
   }
