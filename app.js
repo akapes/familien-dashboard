@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v124';
+  const APP_VERSION = 'v125';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -3336,22 +3336,32 @@
   }
 
   // Smooth-Scroll ändert unterwegs die Ganztag-Höhen und damit die
-  // Dokumentpositionen. Nach Ende daher einmal still auf den echten Zielwert
-  // korrigieren – sonst landet man je nach Scrollrichtung daneben.
+  // Dokumentpositionen. Danach mehrmals still nachkorrigieren – beim
+  // Zusammendrücken der Ganztag-Zeilen verschiebt sich das Ziel weiter.
   function fensterSprung(berechneTop) {
     const maximum = () => Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     const ziel = () => Math.min(maximum(), Math.max(0, berechneTop()));
     window.scrollTo({ top: ziel(), behavior: 'smooth' });
-    let erledigt = false;
+    let versuche = 0;
     const korrigiere = () => {
-      if (erledigt) return;
-      erledigt = true;
-      window.removeEventListener('scrollend', korrigiere);
+      if (versuche >= 4) return;
+      versuche += 1;
       const neu = ziel();
-      if (Math.abs(neu - window.scrollY) > 2) window.scrollTo({ top: neu, behavior: 'auto' });
+      if (Math.abs(neu - window.scrollY) > 2) {
+        window.scrollTo({ top: neu, behavior: 'auto' });
+      }
+      // Ganztag-Höhen können sich nach dem Sprung noch anpassen.
+      if (versuche < 4) setTimeout(korrigiere, versuche === 1 ? 120 : 220);
     };
-    window.addEventListener('scrollend', korrigiere, { once: true });
-    setTimeout(korrigiere, 700);
+    const nachScroll = () => {
+      window.removeEventListener('scrollend', nachScroll);
+      setTimeout(korrigiere, 60);
+    };
+    window.addEventListener('scrollend', nachScroll, { once: true });
+    setTimeout(() => {
+      window.removeEventListener('scrollend', nachScroll);
+      korrigiere();
+    }, 750);
   }
 
   function scrollZuElement(element) {
@@ -3599,10 +3609,16 @@
       }
       alle.forEach((wrap) => {
         wrap.dataset.syncing = '1';
-        wrap.scrollLeft = endwert;
+        // Native Smooth-Scroll explizit abbrechen, sonst läuft er auf manchen
+        // Handys weiter bis zum alten Ziel und verschiebt die Spalte wieder.
+        wrap.scrollTo({ left: endwert, behavior: 'auto' });
+        if (Math.abs(wrap.scrollLeft - endwert) > 0.5) wrap.scrollLeft = endwert;
       });
       requestAnimationFrame(() => {
-        alle.forEach((wrap) => { wrap.dataset.syncing = '0'; });
+        alle.forEach((wrap) => {
+          if (Math.abs(wrap.scrollLeft - endwert) > 0.5) wrap.scrollLeft = endwert;
+          wrap.dataset.syncing = '0';
+        });
         state.personSprungProgrammatischBis = 0;
         personSprungAktualisieren();
       });
