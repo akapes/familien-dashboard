@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v129';
+  const APP_VERSION = 'v130';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2544,7 +2544,9 @@
         el.style.setProperty('--p', '0');
         return { el, spanne: Math.max(1, hExp - hMin) };
       });
-      const spanne = Math.max(1, ...eintraege.map((e) => e.spanne));
+      // Feste Scrollstrecke: immer erreichbar, unabhängig von der Texthöhe.
+      // Die visuelle Höhe interpoliert trotzdem von hExp bis hMin.
+      const spanne = 56;
       // Dokumentposition im expandierten Zustand einfrieren.
       const sentinelDocTop = window.scrollY + sentinel.getBoundingClientRect().top;
       const spacer = sticky.nextElementSibling?.classList?.contains('ganztag-spacer') ? sticky.nextElementSibling : null;
