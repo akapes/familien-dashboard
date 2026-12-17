@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v125';
+  const APP_VERSION = 'v126';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -431,6 +431,34 @@
       if (!bester || abstand < bester.abstand) bester = { ziel, abstand };
     });
     return bester ? bester.ziel : null;
+  }
+
+  function hobbyOhneKalenderGegenpart(items, kalenderItems) {
+    const kalender = kalenderItems.filter((item) => item.source === 'calendar' && !item.istEntfallen);
+    return items.filter((item) => {
+      const id = String(item.id || '');
+      // Nur manuelle Stundenplan-Hobby/AG-Einträge (z. B. *-hobby-*) koppeln.
+      if (!id.includes('-hobby')) return true;
+      // Ohne Kalenderdaten nichts verstecken (sonst verschwinden sie bei Importfehlern).
+      if (!kalender.length) return true;
+      // Nur wenn für diesen Tag überhaupt Kalenderdaten vorhanden sind.
+      const kalenderAmTag = kalender.some((k) => k.date === item.date);
+      if (!kalenderAmTag) return true;
+      const von = minutenAusZeit(item.startTime);
+      const bis = minutenAusZeit(item.endTime) || (von + 60);
+      const personen = personenVon(item);
+      const hatGegenpart = kalender.some((k) => {
+        if (k.date !== item.date) return false;
+        const kp = personenVon(k);
+        if (!personen.some((p) => kp.includes(p))) return false;
+        // Ganztags-Kalendereintrag am selben Tag gilt als Gegenstück.
+        if (!k.startTime && !k.endTime) return true;
+        const kVon = minutenAusZeit(k.startTime);
+        const kBis = minutenAusZeit(k.endTime) || (kVon + 60);
+        return von < kBis && bis > kVon;
+      });
+      return hatGegenpart;
+    });
   }
 
   function standardAdresseErfgaenzen(items) {
@@ -2385,8 +2413,15 @@
       filterStickyBeobachten();
       filterStickyOffsetAktualisieren();
 
+      // Nachmittags-Hobby/AG-Einträge aus dem Stundenplan nur zeigen, wenn es
+      // im Google-Kalender eine passende Gegenstück-Buchung gibt. So fällt eine
+      // gelöschte/verschobene Einzel-Ausnahme nicht als alter Serientermin auf.
+      const stundenplanGefiltert = hobbyOhneKalenderGegenpart(
+        vertretungenEinbauen(stundenplan, vertretungen), kalenderTermine
+      );
+
       const alleTermine = standardAdresseErfgaenzen(eintraegeZusammenfuehren(
-        termine.concat(kalenderTermine, mnsproTermine, vertretungenEinbauen(stundenplan, vertretungen))
+        termine.concat(kalenderTermine, mnsproTermine, stundenplanGefiltert)
       ));
       // Wege erst nach dem Zusammenführen bestimmen: So zählt pro Person wirklich
       // die Tageskette aus Aufenthalten, auch wenn mehrere Quellen denselben Termin liefern.
