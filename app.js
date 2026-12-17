@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v130';
+  const APP_VERSION = 'v131';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2565,16 +2565,10 @@
     state.ganztagDaten.forEach((eintrag) => {
       const { row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp } = eintrag;
       if (!spanne || !eintraege.length) return;
-      const roh = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
-      // Monoton: beim Hochscrollen zurück, beim Runterscrollen nie durch
-      // Browser-Klemmung wieder kleiner werden.
-      const letzter = eintrag._weg ?? 0;
-      const scrollDelta = window.scrollY - (eintrag._lastY ?? window.scrollY);
-      const weg = (scrollDelta < -2) ? roh : Math.max(roh, letzter);
-      eintrag._weg = weg;
-      eintrag._lastY = window.scrollY;
-
-      const p = Math.max(0, Math.min(1, weg / spanne));
+      const weg = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
+      // Sobald die Ganztag-Zeile am Sticky-Punkt angekommen ist: einklappen.
+      // Kein Scrollstrecken-Rechnen mehr – das war störanfällig.
+      const p = weg > 2 ? 1 : 0;
       const wert = p.toFixed(3);
       eintraege.forEach(({ el }) => {
         if (el.dataset.p !== wert) {
