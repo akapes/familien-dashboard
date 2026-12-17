@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v132-debug';
+  const APP_VERSION = 'v133-debug';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2554,7 +2554,7 @@
       // Seitenhöhe stabil hält (kein Scroll-Klemm-Effekt beim Schrumpfen).
       const rowHExp = row.getBoundingClientRect().height;
       const kopf = row.querySelector('.ganztag-kopf');
-      if (kopf) kopf.textContent = `Ganztag 0.000 0/${Math.round(sentinelDocTop - pinTop)}`;
+      if (kopf) kopf.textContent = `Ganztag 0.000 0/${Math.round(sentinelDocTop - pinTop)} n=${eintraege.length}`;
       state.ganztagDaten.push({ sentinel, row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp });
     });
     ganztagScrollAktualisieren();
@@ -2587,7 +2587,10 @@
         row.style.setProperty('--p-zeile', wert);
       }
       const kopf = row.querySelector('.ganztag-kopf');
-      if (kopf) kopf.textContent = `Ganztag ${wert} ${Math.round(weg)}/${Math.round(sentinelDocTop - pinTop)}`;
+      if (kopf) {
+        const hs = eintraege.map(({el}) => `${Math.round(el.offsetHeight)}:${el.style.getPropertyValue('--p')||'0'}`).join(',');
+        kopf.textContent = `Ganztag ${wert} ${Math.round(weg)}/${Math.round(sentinelDocTop - pinTop)} n=${eintraege.length} [${hs}]`;
+      }
       // Platzhalter gleicht die geschrumpfte Höhe aus, damit die Seitenhöhe
       // stabil bleibt und scrollY nicht vom Browser geklemmt wird.
       if (spacer) {
