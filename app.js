@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v127';
+  const APP_VERSION = 'v128';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2554,10 +2554,29 @@
     if (!state.ganztagDaten.length) return;
     // Reine Arithmetik auf dem festen Referenzwert: kein getBoundingClientRect
     // pro Frame, damit der Scrollstand nicht von Layout-Änderungen abhängt.
+    const maxScrollY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     state.ganztagDaten.forEach((eintrag) => {
       const { row, pinTop, sentinelDocTop, eintraege, spanne } = eintrag;
       if (!spanne || !eintraege.length) return;
-      const weg = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
+      const roh = Math.max(0, window.scrollY - (sentinelDocTop - pinTop));
+      // Wenn das Schrumpfen die Seite so weit verkürzt, dass der Browser
+      // scrollY einklemmt, würde p wieder kleiner -> Karte wächst -> Seite
+      // wird länger -> p wieder größer: Zittern/Sperre. Deshalb am unteren
+      // Rand nicht zurückfedern; echtes Hochscrollen bleibt möglich.
+      const letzter = eintrag._weg ?? roh;
+      const amUnterrand = window.scrollY >= maxScrollY - 2;
+      const scrollDelta = window.scrollY - (eintrag._lastY ?? window.scrollY);
+      const echtesHochscrollen = scrollDelta < -2;
+      let weg = roh;
+      if (echtesHochscrollen) {
+        weg = roh;
+      } else if (roh < letzter && (amUnterrand || Math.abs(scrollDelta) < 2)) {
+        // Nur halten, wenn der Rückgang wahrscheinlich vom Klemm-Effekt kommt.
+        weg = letzter;
+      }
+      eintrag._weg = weg;
+      eintrag._lastY = window.scrollY;
+
       const p = Math.max(0, Math.min(1, weg / spanne));
       const wert = p.toFixed(3);
       eintraege.forEach(({ el }) => {
