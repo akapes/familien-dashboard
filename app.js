@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v133-debug';
+  const APP_VERSION = 'v134';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2538,7 +2538,8 @@
         const hMin = Math.max(10, el.offsetHeight);
         el.classList.remove('messe-min');
         el.style.removeProperty('--p');
-        const hExp = Math.max(hMin + 1, el.offsetHeight);
+        // Ausgangshöhe deckeln (2 Zeilen reichen). Vollansicht per Antippen.
+        const hExp = Math.min(44, Math.max(hMin + 1, el.offsetHeight));
         el.style.setProperty('--h-min', `${hMin}px`);
         el.style.setProperty('--h-exp', `${hExp}px`);
         el.style.setProperty('--p', '0');
@@ -2553,8 +2554,7 @@
       // Expandierte Gesamthöhe der Zeile merken, damit der Platzhalter die
       // Seitenhöhe stabil hält (kein Scroll-Klemm-Effekt beim Schrumpfen).
       const rowHExp = row.getBoundingClientRect().height;
-      const kopf = row.querySelector('.ganztag-kopf');
-      if (kopf) kopf.textContent = `Ganztag 0.000 0/${Math.round(sentinelDocTop - pinTop)} n=${eintraege.length}`;
+
       state.ganztagDaten.push({ sentinel, row, spacer, pinTop, sentinelDocTop, eintraege, spanne, rowHExp });
     });
     ganztagScrollAktualisieren();
@@ -2586,11 +2586,7 @@
         row.dataset.pZeile = wert;
         row.style.setProperty('--p-zeile', wert);
       }
-      const kopf = row.querySelector('.ganztag-kopf');
-      if (kopf) {
-        const hs = eintraege.map(({el}) => `${Math.round(el.offsetHeight)}:${el.style.getPropertyValue('--p')||'0'}`).join(',');
-        kopf.textContent = `Ganztag ${wert} ${Math.round(weg)}/${Math.round(sentinelDocTop - pinTop)} n=${eintraege.length} [${hs}]`;
-      }
+
       // Platzhalter gleicht die geschrumpfte Höhe aus, damit die Seitenhöhe
       // stabil bleibt und scrollY nicht vom Browser geklemmt wird.
       if (spacer) {
