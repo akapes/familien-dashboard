@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v137';
+  const APP_VERSION = 'v138';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -300,9 +300,18 @@
   // Nachmittagsangebote wie Chor, Stimmbildung oder Schwimmen finden nicht
   // automatisch in der Schule statt. Ihr Ort kommt aus dem Kalender oder aus
   // einer gleichnamigen Terminserie, nie aus der Schuladresse.
+  // Reguläre Schulstunden (Stundenplan/MNSpro, kein Hobby) sind dagegen in der
+  // Schule – auch Fächer wie Musik. Ausnahme: Schwimmen findet im Bad statt.
   function istExterneAktivitaet(item) {
+    const titel = String(item.title || '');
+    const quelle = Array.isArray(item.sources) && item.sources.length ? item.sources : [item.source];
+    const schulstunde = quelle.some((q) => SCHULSTUNDEN_QUELLEN.includes(q));
+    const hobby = String(item.id || '').includes('-hobby');
+    if (schulstunde && !hobby) {
+      return /schwimm/i.test(titel);
+    }
     return /chor|stimm|gitarre|schwimm|probe[n]?\b|tutti|gesang|musik|theater|töpfer|toepfer|ballett|turnen|reiten|tennis|fußball|fussball|handball|schlagzeug|klavier/i
-      .test(String(item.title || ''));
+      .test(titel);
   }
 
   // Manche Termine sind per Fahrrad am schnellsten/gewünscht (z. B. Schwimmen).
