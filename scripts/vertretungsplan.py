@@ -430,7 +430,7 @@ def klasse_passt(gefundene_klasse: str, gesuchte_klasse: str) -> bool:
 def zeilen_lesen(text: str, klasse: str) -> list[dict]:
     """Nur die Zeilen der gewünschten Klasse aus dem PDF-Text herausfiltern."""
     muster = re.compile(
-        r'^(?P<klasse>\S+)\s+(?P<stunden>\d+(?:\s*-\s*\d+)?)\s+'
+        r'^(?P<klasse>\S+)\s+(?P<stunden>\d+(?:\s*[–-]\s*\d+)?)\s+'
         r'(?P<fach>\S+)\s+(?P<raum>\S+)(?:\s+(?P<text>.+))?$'
     )
     zeilen: list[dict] = []
@@ -442,7 +442,7 @@ def zeilen_lesen(text: str, klasse: str) -> list[dict]:
 
 
 def stunden_nummern(feld: str) -> list[int]:
-    bereich = re.match(r'^(\d+)\s*-\s*(\d+)$', feld.strip())
+    bereich = re.match(r'^(\d+)\s*[–-]\s*(\d+)$', feld.strip())
     if bereich:
         return list(range(int(bereich.group(1)), int(bereich.group(2)) + 1))
     if feld.strip().isdigit():
