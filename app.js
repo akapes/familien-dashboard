@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v138';
+  const APP_VERSION = 'v139';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -2022,36 +2022,56 @@
       if (!planNachSchluessel.has(schluessel)) planNachSchluessel.set(schluessel, item);
     });
 
+    function basisFuer(vertretung) {
+      const exakt = planNachSchluessel.get(itemSchluessel(vertretung));
+      if (exakt && !exakt.isSubstitution) return [exakt];
+      // Fallback: ein Vertretungs-Block (z. B. Stunden 5-6) kann mehrere
+      // Stundenplan-Slots abdecken. Dann alle passenden Slots ersetzen.
+      return stundenplan.filter((item) =>
+        !item.isSubstitution
+        && item.person === vertretung.person
+        && item.date === vertretung.date
+        && item.startTime >= vertretung.startTime
+        && item.endTime <= vertretung.endTime
+      );
+    }
+
     const ersetzteIds = new Set();
-    const eingearbeitet = vertretungen.map((vertretung) => {
-      const basis = planNachSchluessel.get(itemSchluessel(vertretung));
-      if (!basis || basis.isSubstitution) return vertretung;
-      ersetzteIds.add(basis.id);
+    const eingearbeitet = [];
+    vertretungen.forEach((vertretung) => {
+      const treffer = basisFuer(vertretung).filter((basis) => !ersetzteIds.has(basis.id));
+      if (!treffer.length) {
+        eingearbeitet.push(vertretung);
+        return;
+      }
 
-      const entfall = isCancelled(vertretung);
-      const raumTreffer = /Raum\s+([^\s·]+)/i.exec(basis.details);
-      const alterRaum = raumTreffer ? raumTreffer[1] : '';
+      treffer.forEach((basis) => {
+        ersetzteIds.add(basis.id);
+        const entfall = isCancelled(vertretung);
+        const raumTreffer = /Raum\s+([^\s·]+)/i.exec(basis.details);
+        const alterRaum = raumTreffer ? raumTreffer[1] : '';
 
-      // Beim Ausfall bleiben die Werte des Stundenplans durchgestrichen stehen.
-      // Bei einem Wechsel kommen die alten und neuen Werte aus dem Vertretungs-PDF.
-      const diff = entfall
-        ? [
-            { feld: 'Fach', alt: basis.title, neu: '', entfaellt: true },
-            ...(alterRaum ? [{ feld: 'Raum', alt: alterRaum, neu: '', entfaellt: true }] : [])
-          ]
-        : vertretung.changes;
+        // Beim Ausfall bleiben die Werte des Stundenplans durchgestrichen stehen.
+        // Bei einem Wechsel kommen die alten und neuen Werte aus dem Vertretungs-PDF.
+        const diff = entfall
+          ? [
+              { feld: 'Fach', alt: basis.title, neu: '', entfaellt: true },
+              ...(alterRaum ? [{ feld: 'Raum', alt: alterRaum, neu: '', entfaellt: true }] : [])
+            ]
+          : vertretung.changes;
 
-      return {
-        ...basis,
-        id: `${basis.id}--${vertretung.id}`,
-        source: 'substitution',
-        sources: ['timetable', 'substitution'],
-        changes: diff,
-        hinweis: vertretung.hinweis || vertretung.details,
-        details: '',
-        isSubstitution: true,
-        title: basis.title
-      };
+        eingearbeitet.push({
+          ...basis,
+          id: `${basis.id}--${vertretung.id}`,
+          source: 'substitution',
+          sources: ['timetable', 'substitution'],
+          changes: diff,
+          hinweis: vertretung.hinweis || vertretung.details,
+          details: '',
+          isSubstitution: true,
+          title: basis.title
+        });
+      });
     });
 
     return stundenplan.filter((item) => !ersetzteIds.has(item.id)).concat(eingearbeitet);

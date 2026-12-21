@@ -505,19 +505,23 @@ def aenderungen_bauen(
             elif neuer_raum != '---' and not alter_raum:
                 aenderungen.append({'feld': 'Raum', 'alt': '', 'neu': neuer_raum})
 
-        eintraege.append({
-            'id': f'v-{datum.isoformat()}-{klasse}-{nummer}',
-            'person': person,
-            'source': 'substitution',
-            'date': datum.isoformat(),
-            'startTime': STUNDENZEITEN[stunden[0]][0],
-            'endTime': STUNDENZEITEN[stunden[-1]][1],
-            'title': titel,
-            'details': text,
-            'hinweis': text,
-            'changes': aenderungen,
-            'isSubstitution': True,
-        })
+        # Bei Stundenbereichen (z. B. 5-6) pro Stunde einen eigenen Eintrag erzeugen,
+        # damit jede Stundenplan-Stunde einzeln zugeordnet/ersetzt werden kann.
+        for stunde in stunden:
+            eintraege.append({
+                'id': f'v-{datum.isoformat()}-{klasse}-{nummer}-{stunde}',
+                'person': person,
+                'source': 'substitution',
+                'date': datum.isoformat(),
+                'startTime': STUNDENZEITEN[stunde][0],
+                'endTime': STUNDENZEITEN[stunde][1],
+                'title': titel,
+                'details': text,
+                'hinweis': text,
+                'changes': aenderungen,
+                'isSubstitution': True,
+                'stunde': stunde,
+            })
 
     return eintraege
 
