@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v139';
+  const APP_VERSION = 'v140';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -154,6 +154,7 @@
     aktivitaet: [],
     notifyEnabled: loadNotifyEnabled(),
     notifiedIds: new Set(),
+    optionaleAn: loadOptionaleAn(),
     ganztagDaten: [],
     ganztagScrollFrame: 0,
     ganztagMessTimer: 0,
@@ -295,6 +296,34 @@
 
   function istReiseEintrag(item) {
     return /^\s*reise\s+mit\s+ziel\b/iu.test(String(item.title || ''));
+  }
+
+  const OPTIONAL_AN_KEY = 'familien-dashboard.optionale-termine-an-v1';
+
+  function loadOptionaleAn() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(OPTIONAL_AN_KEY));
+      if (Array.isArray(raw)) return new Set(raw.filter((x) => typeof x === 'string'));
+    } catch (_) { /* ignorieren */ }
+    return new Set();
+  }
+
+  function saveOptionaleAn() {
+    try { localStorage.setItem(OPTIONAL_AN_KEY, JSON.stringify(Array.from(state.optionaleAn))); }
+    catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function optionalSchluessel(item) {
+    return `${item.person}|${item.date}|${item.startTime}|${item.title}`;
+  }
+
+  function istOptional(item) {
+    if (item?.optional === true) return true;
+    return /nachschreib/i.test(String(item?.title || ''));
+  }
+
+  function optionalAktiv(item) {
+    return !istOptional(item) || state.optionaleAn.has(optionalSchluessel(item));
   }
 
   // Nachmittagsangebote wie Chor, Stimmbildung oder Schwimmen finden nicht
@@ -559,7 +588,7 @@
     const stopps = [];
     artikel
       .filter((item) => !istGanztag(item) && !istPdfNotiz(item) && !isCancelled(item) &&
-        !item.isInactive && !istReiseEintrag(item))
+        !item.isInactive && !istReiseEintrag(item) && optionalAktiv(item))
       .sort((a, b) => minutenAusZeit(a.startTime) - minutenAusZeit(b.startTime))
       .forEach((item) => {
         const start = minutenAusZeit(item.startTime);
@@ -2875,7 +2904,7 @@
     return `${weg}${prefix}${aenderungHtml(fach)}`;
   }
 
-  function statusBadges(item) {
+  function statusBadges(item, opts = {}) {
     const cancelled = isCancelled(item);
     const change = item.isSubstitution || cancelled
       ? `<span class="change-badge${cancelled ? ' is-cancelled' : ''}">${cancelled ? 'ENTFÄLLT' : 'GEÄNDERT'}</span>`
@@ -2883,7 +2912,10 @@
     const frei = item.isInactive
       ? '<span class="inactive-badge" title="Nicht beansprucht">frei</span>'
       : '';
-    return `${change}${frei}`;
+    const optional = opts.optional
+      ? `<span class="optional-badge" title="Optionaler Termin">${opts.optionalAn ? 'OPTIONAL · AN' : 'OPTIONAL'}</span>`
+      : '';
+    return `${change}${frei}${optional}`;
   }
 
   // „Mitnehmen“ ist wichtig und steht deshalb direkt unter der Überschrift – fett und vor allen anderen Texten.
@@ -3002,7 +3034,9 @@
   function eventCard(item, verbindung = {}) {
     const meta = SOURCES[item.source] || SOURCES.calendar;
     const cancelled = isCancelled(item);
-    const badges = statusBadges(item);
+    const optional = istOptional(item);
+    const optionalAn = optional && state.optionaleAn.has(optionalSchluessel(item));
+    const badges = statusBadges(item, { optional, optionalAn });
     const hin = istHinfahrt(item);
     const rueck = istRueckfahrt(item);
     const mitte = verbindung.gruppe && item.source !== 'weg';
@@ -3018,9 +3052,14 @@
       verbindung.gruppe ? 'hat-fahrt-gruppe' : '',
       verbindungKlasse(item),
       istBeendet(item) ? 'is-vergangen' : '',
+      optional ? 'is-optional' : '',
+      (optional && !optionalAn) ? 'is-optional-aus' : '',
       badges ? 'hat-status' : ''
     ].filter(Boolean).join(' ');
     const gruppeAttr = verbindung.gruppe ? ` data-fahrt-gruppe="${escapeHtml(verbindung.gruppe)}" data-fahrt-rolle="${escapeHtml(verbindung.rolle || '')}"` : (hin ? ` data-fahrt-anker="${escapeHtml(item.id)}" data-fahrt-rolle="hin"` : '');
+    const optionalHinweis = optional
+      ? `<p class="event-details optional-hinweis">${optionalAn ? 'Optional · wird für die Heimfahrt berücksichtigt' : 'Optional · heute nicht für die Heimfahrt geplant'} <button type="button" class="optional-toggle" data-optional-toggle="${escapeHtml(optionalSchluessel(item))}">${optionalAn ? 'doch nicht' : 'heute doch'}</button></p>`
+      : '';
 
     return `<article class="${classes}"${endeDaten(item)}${gruppeAttr} style="--source-color:${meta.color}; --person-gradient:${personenGradient(item)}">
       ${badges ? `<div class="status-badges">${badges}</div>` : ''}
@@ -3028,6 +3067,7 @@
       <h3 class="event-title${aenderungZuFeld(item, 'Fach') ? ' event-title-diff' : ''}">${fachTitelHtml(item)}</h3>
       ${detailsHtml(item)}
       ${raumZeile(item)}
+      ${optionalHinweis}
       ${verbindungHinweisHtml(item, 'event-details')}
     </article>`;
   }
@@ -4414,6 +4454,21 @@
     return true;
   }
 
+  function rebuildFahrten() {
+    const basis = state.items.filter((item) => item.source !== 'weg');
+    state.items = sortByTime(basis.concat(wegTermine(basis)));
+  }
+
+  function toggleOptional(schluessel) {
+    if (!schluessel) return;
+    if (state.optionaleAn.has(schluessel)) state.optionaleAn.delete(schluessel);
+    else state.optionaleAn.add(schluessel);
+    saveOptionaleAn();
+    rebuildFahrten();
+    render();
+    transitFahrtenAktualisieren();
+  }
+
   function handleContentClick(event) {
     if (Date.now() < state.panIgnorierenBis) return;
     if (refreshVonKlick(event)) return;
@@ -4432,6 +4487,13 @@
       verbindungErneutVersuchen(erneut.getAttribute('data-verbindung-retry'));
       return;
     }
+    const optional = event.target.closest?.('[data-optional-toggle]');
+    if (optional && elements.content.contains(optional)) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleOptional(optional.getAttribute('data-optional-toggle'));
+      return;
+    }
     const karte = karteVonKlick(event);
     if (karte && istScrollbarBereich(karte, event)) return;
     karteAntippen(karte);
@@ -4440,6 +4502,7 @@
   function handleContentKeydown(event) {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     if (event.target.closest?.('[data-verbindung-retry]')) return;
+    if (event.target.closest?.('[data-optional-toggle]')) return;
     const karte = karteVonKlick(event);
     if (!karte) return;
     event.preventDefault();

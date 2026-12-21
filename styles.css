@@ -678,6 +678,34 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
   font-weight: 750;
 }
 
+.optional-badge {
+  border: 1px solid #8b7a4a;
+  background: rgba(139, 122, 74, 0.22);
+  color: #e7d8a8;
+  font-weight: 800;
+}
+
+.event-card.is-optional-aus {
+  opacity: 0.78;
+}
+
+.optional-hinweis {
+  color: #d8cfae;
+}
+
+.optional-toggle {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid #7a6a42;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.04);
+  color: #f0e6c8;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.optional-toggle:hover { background: rgba(255,255,255,0.1); }
+
 .event-card.hat-status .event-title { padding-right: 84px; }
 .week-item.hat-status .week-title { padding-right: 78px; }
 .ganztag-item.hat-status { padding-right: 78px; }
