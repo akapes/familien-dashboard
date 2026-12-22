@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v140';
+  const APP_VERSION = 'v141';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -1325,8 +1325,13 @@
   }
 
   function refreshMiniBtn(quellen, label, title) {
-    const q = JSON.stringify(quellen).replace(/"/g, '&quot;');
-    return `<button class="mini-refresh" type="button" data-refresh-quellen="${q}" aria-label="${escapeHtml(label)}" title="${escapeHtml(title || label)}">↻</button>`;
+    // Auf GitHub Pages löst jede Aktualisierung den kompletten Workflow aus.
+    // Deshalb immer ehrlich als Gesamt-Aktualisierung beschriften.
+    const alle = ['kalender', 'mnspro', 'pdf'];
+    const q = JSON.stringify(alle).replace(/"/g, '&quot;');
+    const text = 'Alles aktualisieren';
+    const hint = 'Alles aktualisieren (auf GitHub Pages: kompletter Abgleich)';
+    return `<button class="mini-refresh" type="button" data-refresh-quellen="${q}" aria-label="${text}" title="${hint}">↻</button>`;
   }
 
   function quelleAlterText(iso) {
@@ -1553,14 +1558,14 @@
       : '';
 
     const zeilen = [
-      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderZeit ? escapeHtml(quelleAlterText(kalenderZeit)) : 'kein Stand'}${kalenderMeldungen.length ? ` · ${escapeHtml(kalenderMeldungen.join(' · '))}` : ' · aktuell'}${letzterVersuchText('kalender') ? ` · ${letzterVersuchText('kalender')}` : ''}</span>${refreshMiniBtn(['kalender'], 'Kalender aktualisieren', 'Kalender aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`,
-      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsZeit ? escapeHtml(quelleAlterText(mnsZeit)) : 'kein Stand'}${mnsFehler.length ? ` · ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}` : ' · bereit'}${letzterVersuchText('mnspro') ? ` · ${letzterVersuchText('mnspro')}` : ''} · ${mnsLinkHtml()}</span>${refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren', 'MNSpro aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`,
-      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfLetzter ? escapeHtml(quelleAlterText(pdfLetzter)) : 'kein Stand'}${pdfFehler && !pdfLetzter ? ' · noch kein passendes PDF' : ''}${letzterVersuchText('pdf') ? ` · ${letzterVersuchText('pdf')}` : ''}</span>${refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren', 'Vertretungs-PDF aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>`
+      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderZeit ? escapeHtml(quelleAlterText(kalenderZeit)) : 'kein Stand'}${kalenderMeldungen.length ? ` · ${escapeHtml(kalenderMeldungen.join(' · '))}` : ' · aktuell'}${letzterVersuchText('kalender') ? ` · ${letzterVersuchText('kalender')}` : ''}</span></div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsZeit ? escapeHtml(quelleAlterText(mnsZeit)) : 'kein Stand'}${mnsFehler.length ? ` · ${escapeHtml(mnsFehler[0].replace(/^[^:]+: /, ''))}` : ' · bereit'}${letzterVersuchText('mnspro') ? ` · ${letzterVersuchText('mnspro')}` : ''} · ${mnsLinkHtml()}</span></div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfLetzter ? escapeHtml(quelleAlterText(pdfLetzter)) : 'kein Stand'}${pdfFehler && !pdfLetzter ? ' · noch kein passendes PDF' : ''}${letzterVersuchText('pdf') ? ` · ${letzterVersuchText('pdf')}` : ''}</span></div>`
     ];
 
     return `<div class="quellen-panel">
       ${aktualisiert}
-      <div class="quellen-kopf"><span class="quellen-kopf-titel">Datenquellen</span><span class="quellen-kopf-hinweis">Stand pro Quelle</span></div>
+      <div class="quellen-kopf"><span class="quellen-kopf-titel">Datenquellen</span><span class="quellen-kopf-hinweis">Stand pro Quelle</span>${refreshMiniBtn(['kalender','mnspro','pdf'], 'Alles aktualisieren', 'Alles aktualisieren (auf GitHub Pages: kompletter Abgleich)')}</div>
       <div class="quellen-liste">${zeilen.join('')}</div>
       ${renderLegendeHtml()}
     </div>`;
