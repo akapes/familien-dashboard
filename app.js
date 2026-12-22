@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v141';
+  const APP_VERSION = 'v142';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -1378,7 +1378,7 @@
     const seitenLink = seite
       ? `<a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener">Vertretungsplan ↗</a>`
       : '';
-    const refresh = refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren', 'Vertretungs-PDF aktualisieren (auf GitHub Pages: kompletter Abgleich)');
+    const refresh = '';
     if (info && typeof info === 'object') {
       // Die heruntergeladene Datei liegt nur lokal; veröffentlicht wird nur der
       // Online-PDF-Link der Schule, damit der Link auch auf GitHub Pages funktioniert.
@@ -1407,7 +1407,7 @@
   /** MNSpro-Stand für genau diesen Tag – Änderungen werden pro Tag gezählt. */
   function mnsStatusHtml(key, datum) {
     const zeit = state.quellenZeiten.mns;
-    const refresh = refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren', 'MNSpro aktualisieren (auf GitHub Pages: kompletter Abgleich)');
+    const refresh = '';
     if (!zeit) {
       const fehler = state.quellenFehler?.mns?.length ? ` · ${escapeHtml(state.quellenFehler.mns[0].replace(/^[^:]+: /, ''))}` : '';
       const versuch = letzterVersuchText('mnspro') ? ` · ${letzterVersuchText('mnspro')}` : '';
@@ -1442,7 +1442,7 @@
         ? ` <a class="pdf-status-link" href="${escapeHtml(info.url)}" target="_blank" rel="noopener" title="PDF online öffnen" aria-label="PDF online öffnen">↗</a>`
         : (seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '');
       const klasse = Number(info.eintraege) > 0 ? 'ist-geaendert' : 'ist-vorhanden';
-      return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ${zeit}${sichtbar}${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ${zeit}${sichtbar}${link}</span></div>`;
     }
     if (datum.getDay() === 0 || datum.getDay() === 6) {
       return '<div class="pdf-status pdf-status-kompakt" title="Wochenende – kein Plan erwartet">PDF ·</div>';
@@ -1451,11 +1451,11 @@
     if (!versuch) {
       const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht geprüft`;
       const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
-      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ?${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ?${link}</span></div>`;
     }
     const titel = `Vertretungs-PDF für ${formatShortDate(datum)} noch nicht vorhanden · zuletzt geprüft ${uhrzeitAusIso(versuch)}`;
     const link = seite ? ` <a class="pdf-status-link" href="${escapeHtml(seite)}" target="_blank" rel="noopener" title="Vertretungsplan öffnen" aria-label="Vertretungsplan öffnen">↗</a>` : '';
-    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}${link}</span>${refreshMiniBtn(['pdf'],'Vertretungs-PDF aktualisieren')}</div>`;
+    return `<div class="pdf-status pdf-status-kompakt ist-fehlend" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">PDF ⚠️ ${escapeHtml(pdfKurzZeit(versuch))}${link}</span></div>`;
   }
 
   /** MNSpro-Kurzform für die Wochenansicht. */
@@ -1467,7 +1467,7 @@
     const kurz = escapeHtml(pdfKurzZeit(zeit));
     if (!tag || !tag.gesamt) {
       const titel = `MNSpro: keine Einträge · Stand ${uhrzeitAusIso(zeit)}`;
-      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS – · ${kurz}</span>${refreshMiniBtn(['mnspro'],'MNSpro aktualisieren')}</div>`;
+      return `<div class="pdf-status pdf-status-kompakt ist-offen" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS – · ${kurz}</span></div>`;
     }
     const sichtbar = tag.geaendert ? String(tag.geaendert) : '✓';
     const text = tag.geaendert
@@ -1475,7 +1475,7 @@
       : 'MNSpro: keine Änderungen';
     const titel = `${text} · Stand ${uhrzeitAusIso(zeit)}`;
     const klasse = tag.geaendert ? 'ist-geaendert' : 'ist-vorhanden';
-    return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS ${sichtbar} · ${kurz}</span>${refreshMiniBtn(['mnspro'],'MNSpro aktualisieren')}</div>`;
+    return `<div class="pdf-status pdf-status-kompakt ${klasse}" title="${escapeHtml(titel)}" aria-label="${escapeHtml(titel)}"><span class="status-zeile">MNS ${sichtbar} · ${kurz}</span></div>`;
   }
 
   function importZeit(meta) {
@@ -3247,14 +3247,15 @@
     ];
     const zusammen = quellenZusammenfassung(quellen);
     const zeilen = [
-      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="Kalender: ${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderText}</span>${refreshMiniBtn(['kalender'], 'Kalender aktualisieren')}</div>`,
-      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="MNSpro: ${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsText}</span>${refreshMiniBtn(['mnspro'], 'MNSpro aktualisieren')}</div>`,
-      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="Vertretungs-PDF: ${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfText}</span>${refreshMiniBtn(['pdf'], 'Vertretungs-PDF aktualisieren')}</div>`
+      `<div class="quelle-zeile"><span class="quelle-ampel ${kalenderAmpel.klasse}" title="Kalender: ${kalenderAmpel.label}">${kalenderAmpel.icon}</span><span class="quelle-text"><strong>Kalender</strong> ${kalenderText}</span></div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${mnsAmpel.klasse}" title="MNSpro: ${mnsAmpel.label}">${mnsAmpel.icon}</span><span class="quelle-text"><strong>${escapeHtml(mnsName)}</strong> ${mnsText}</span></div>`,
+      `<div class="quelle-zeile"><span class="quelle-ampel ${pdfAmpel.klasse}" title="Vertretungs-PDF: ${pdfAmpel.label}">${pdfAmpel.icon}</span><span class="quelle-text"><strong>Vertretungs-PDF</strong> ${pdfText}</span></div>`
     ].join('');
     return `<div class="tag-status-panel${kompakt ? ' ist-kompakt' : ''}">
       <div class="tag-status-kopf">
         <span class="quellen-kopf-titel">Datenquellen &amp; Hinweise</span>
         <span class="quellen-kopf-hinweis">${escapeHtml(formatShortDate(datum))}</span>
+        ${refreshMiniBtn(['kalender','mnspro','pdf'], 'Alles aktualisieren', 'Alles aktualisieren (auf GitHub Pages: kompletter Abgleich)')}
       </div>
       <details class="quellen-details" data-quellen-tag="${escapeHtml(key)}">
         <summary class="quellen-zusammenfassung" title="${escapeHtml(zusammen.text)} · Antippen für Einzelheiten">
