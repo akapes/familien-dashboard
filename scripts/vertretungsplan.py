@@ -87,27 +87,59 @@ def pdf_links(html_text: str, basis_url: str) -> list[str]:
     return links
 
 
-def datum_aus_name(name: str) -> tuple[dt.date | None, str | None]:
+def datum_aus_name(name: str, heute: dt.date | None = None) -> tuple[dt.date | None, str | None]:
     """Datum und optionalen Wochentag aus einem Dateinamen wie donnerstag_26.11.26.pdf lesen."""
     muster = re.compile(
         r'(?:(?P<wochentag>montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)[_-])?'
-        r'(?P<tag>\d{1,2})\.(?P<monat>\d{1,2})\.(?P<jahr>\d{2}|\d{4})',
+        r'(?P<tag>\d{1,2})\.(?P<monat>\d{1,2})(?:\.(?P<jahr>\d{2}|\d{4}))?',
         re.I,
     )
     treffer = muster.search(name)
     if not treffer:
         return None, None
 
-    jahr = int(treffer.group('jahr'))
-    if jahr < 100:
-        jahr += 2000
-    try:
-        datum = dt.date(jahr, int(treffer.group('monat')), int(treffer.group('tag')))
-    except ValueError:
-        return None, None
+    tag = int(treffer.group('tag'))
+    monat = int(treffer.group('monat'))
+    jahr_text = treffer.group('jahr')
+    wochentag = treffer.group('wochentag').lower() if treffer.group('wochentag') else None
 
-    wochentag = treffer.group('wochentag')
-    return datum, wochentag.lower() if wochentag else None
+    if jahr_text:
+        jahr = int(jahr_text)
+        if jahr < 100:
+            jahr += 2000
+        kandidaten = [jahr]
+    else:
+        basis = (heute or dt.date.today()).year
+        kandidaten = [basis - 1, basis, basis + 1]
+
+    for jahr in kandidaten:
+        try:
+            datum = dt.date(jahr, monat, tag)
+        except ValueError:
+            continue
+        if jahr_text:
+            return datum, wochentag
+        # Ohne Jahr: nur plausible Kandidaten nahe "heute" akzeptieren.
+        referenz = heute or dt.date.today()
+        if abs((datum - referenz).days) <= 366:
+            if wochentag and wochentag_name(datum) != wochentag:
+                continue
+            return datum, wochentag
+
+    # Fallback ohne Jahr: nächster Kandidat zum Referenzdatum.
+    if not jahr_text:
+        referenz = heute or dt.date.today()
+        treffer_datum = None
+        for jahr in kandidaten:
+            try:
+                datum = dt.date(jahr, monat, tag)
+            except ValueError:
+                continue
+            if treffer_datum is None or abs((datum - referenz).days) < abs((treffer_datum - referenz).days):
+                treffer_datum = datum
+        return treffer_datum, wochentag
+
+    return None, wochentag
 
 
 def wochentag_name(datum: dt.date) -> str:
@@ -130,7 +162,7 @@ def pdf_auswaehlen(links: list[str], heute: dt.date) -> tuple[dict, list[str]]:
 
     kandidaten: list[dict] = []
     for link, name in zip(links, namen):
-        datum, datei_wochentag = datum_aus_name(name)
+        datum, datei_wochentag = datum_aus_name(name, heute)
         if datum:
             kandidaten.append({
                 'url': link,
@@ -174,7 +206,7 @@ def pdf_fuer_datum(links: list[str], ziel: dt.date) -> dict | None:
     """Genau den Plan für ein bestimmtes Datum finden – ohne Rückfall auf andere Tage."""
     for link in links:
         name = Path(urllib.parse.urlparse(link).path).name
-        datum, wochentag = datum_aus_name(name)
+        datum, wochentag = datum_aus_name(name, ziel)
         if datum == ziel:
             return {'url': link, 'name': name, 'datum': datum, 'datei_wochentag': wochentag}
     return None
@@ -663,7 +695,7 @@ def pdfs_aufraeumen(pdfordner: Path, heute: dt.date) -> None:
     if not pdfordner.exists():
         return
     for pfad in pdfordner.glob('*.pdf'):
-        datum, _ = datum_aus_name(pfad.name)
+        datum, _ = datum_aus_name(pfad.name, heute)
         if datum and datum < grenze:
             pfad.unlink()
 
