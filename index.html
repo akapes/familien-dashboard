@@ -77,15 +77,14 @@
     </section>
 
     <nav class="tabs" aria-label="Ansicht wählen">
-      <div class="tab-gruppe" role="group" aria-label="Tage">
-        <button class="tab tab-ton-vergangen is-active" type="button" data-view="yesterday" aria-pressed="false">Gestern</button>
-        <button class="tab tab-ton-heute" type="button" data-view="today" aria-pressed="true">Heute</button>
-        <button class="tab tab-ton-zukunft" type="button" data-view="tomorrow" aria-pressed="false">Morgen</button>
+      <div class="zeit-nav" role="group" aria-label="Zeitraum">
+        <button id="zeitPrev" class="zeit-btn" type="button" aria-label="Einen Zeitraum zurück" title="Zurück">‹</button>
+        <button id="zeitHeute" class="zeit-btn zeit-btn-heute" type="button" aria-label="Zurück zu heute" title="Zu heute">Heute</button>
+        <button id="zeitNext" class="zeit-btn" type="button" aria-label="Einen Zeitraum vor" title="Vor">›</button>
       </div>
-      <div class="tab-gruppe" role="group" aria-label="Wochen">
-        <button class="tab tab-ton-vergangen" type="button" data-view="week-prev" aria-pressed="false">Letzte Woche</button>
-        <button class="tab tab-ton-heute" type="button" data-view="week" aria-pressed="false">Diese Woche</button>
-        <button class="tab tab-ton-zukunft" type="button" data-view="week-next" aria-pressed="false">Nächste Woche</button>
+      <div class="modus-schalter" role="group" aria-label="Tag oder Woche">
+        <button id="modusTag" class="modus-btn is-active" type="button" data-modus="day" aria-pressed="true">Tag</button>
+        <button id="modusWoche" class="modus-btn" type="button" data-modus="week" aria-pressed="false">Woche</button>
       </div>
       <button id="personenToggle" class="personen-toggle" type="button" aria-pressed="false"
         title="Termine nach Personen ordnen">Nach Personen</button>

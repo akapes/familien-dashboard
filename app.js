@@ -3,7 +3,7 @@
 
   // Muss mit der VERSION in sw.js übereinstimmen. Wird oben rechts angezeigt,
   // damit sofort erkennbar ist, welche Fassung wirklich läuft.
-  const APP_VERSION = 'v142';
+  const APP_VERSION = 'v143';
 
   const VERSCHLUESSELT_URL = 'data/verschluesselt.json';
   const DATA_URL = 'data/dashboard.json';
@@ -71,7 +71,11 @@
     warningSection: document.getElementById('warningSection'),
     noticeSection: document.getElementById('noticeSection'),
     content: document.getElementById('content'),
-    tabs: Array.from(document.querySelectorAll('.tab')),
+    zeitPrev: document.getElementById('zeitPrev'),
+    zeitHeute: document.getElementById('zeitHeute'),
+    zeitNext: document.getElementById('zeitNext'),
+    modusTag: document.getElementById('modusTag'),
+    modusWoche: document.getElementById('modusWoche'),
     personenToggle: document.getElementById('personenToggle'),
     installBtn: document.getElementById('installBtn'),
     refreshBtn: document.getElementById('refreshBtn'),
@@ -123,7 +127,7 @@
     sperrTimer: null,
     active: loadFilter(),
     soloed: loadSolo(),
-    view: viewAusUrl() || loadView(),
+    ...loadViewState(),
     nachPersonen: loadPersonenModus(),
     filterCollapsed: loadFilterCollapsed(),
     warnings: [],
@@ -1606,38 +1610,47 @@
     return loadPersonList(SOLO_KEY) || [];
   }
 
-  function istTagesAnsicht(view = state.view) {
-    return Object.prototype.hasOwnProperty.call(TAGE_OFFSET, view);
+  function istTagesAnsicht() {
+    return state.modus !== 'week';
   }
 
-  function istWochenAnsicht(view = state.view) {
-    return view === 'week-prev' || view === 'week' || view === 'week-next';
+  function istWochenAnsicht() {
+    return state.modus === 'week';
   }
 
-  function wochenOffset(view = state.view) {
-    if (view === 'week-prev') return -1;
-    if (view === 'week-next') return 1;
-    return 0;
+  function wochenOffset() {
+    return state.modus === 'week' ? state.offset : 0;
   }
 
-  function ansichtTage(view = state.view) {
-    if (istTagesAnsicht(view)) return 1;
-    return 7;
+  function ansichtTage() {
+    return istTagesAnsicht() ? 1 : 7;
   }
 
-  /** Ansicht aus einem App-Verknüpfungs-Link (?view=…), sonst gespeicherte Wahl. */
   function viewAusUrl() {
     const wert = new URLSearchParams(location.search).get('view');
-    return ANSICHTEN.includes(wert) ? wert : '';
+    if (wert === 'today' || wert === 'yesterday' || wert === 'tomorrow') return { modus: 'day', offset: TAGE_OFFSET[wert] || 0 };
+    if (wert === 'week' || wert === 'week-prev' || wert === 'week-next') {
+      return { modus: 'week', offset: wert === 'week-prev' ? -1 : (wert === 'week-next' ? 1 : 0) };
+    }
+    return null;
   }
 
-  function loadView() {
+  function loadViewState() {
+    const url = viewAusUrl();
+    if (url) return url;
     try {
       const saved = localStorage.getItem(VIEW_KEY);
-      if (saved === 'people') return 'week';
-      if (ANSICHTEN.includes(saved)) return saved;
+      if (saved === 'people' || saved === 'week') return { modus: 'week', offset: 0 };
+      if (saved === 'week-prev') return { modus: 'week', offset: -1 };
+      if (saved === 'week-next') return { modus: 'week', offset: 1 };
+      if (saved === 'yesterday') return { modus: 'day', offset: -1 };
+      if (saved === 'tomorrow') return { modus: 'day', offset: 1 };
+      if (saved === 'today') return { modus: 'day', offset: 0 };
+      // Neues Format: "day:0" / "week:-1"
+      const m = /^([a-z]+):(-?\d+)$/.exec(String(saved || ''));
+      if (m && (m[1] === 'day' || m[1] === 'week')) return { modus: m[1], offset: Number(m[2]) };
     } catch (_) { /* Speicher nicht verfügbar */ }
-    return 'today';
+    return { modus: 'day', offset: 0 };
   }
 
   function loadPersonenModus() {
@@ -1674,9 +1687,8 @@
 
   function sprungButtonsAktualisieren() {
     if (elements.jumpNow) {
-      // Die aktuelle Uhrzeit gibt es nur in „Heute“ und „Diese Woche“.
-      const heuteOderAktuelleWoche = state.view === 'today' || state.view === 'week';
-      elements.jumpNow.hidden = !heuteOderAktuelleWoche;
+      // Die aktuelle Uhrzeit gibt es nur in der aktuellen Ansicht (Heute/Diese Woche).
+      elements.jumpNow.hidden = !(state.offset === 0);
     }
     if (elements.zoomReset) elements.zoomReset.hidden = Math.abs(state.zoom - 1) < 0.005;
   }
@@ -1700,7 +1712,21 @@
   }
 
   function saveView() {
-    try { localStorage.setItem(VIEW_KEY, state.view); } catch (_) { /* Speicher nicht verfügbar */ }
+    try { localStorage.setItem(VIEW_KEY, `${state.modus}:${state.offset}`); } catch (_) { /* Speicher nicht verfügbar */ }
+  }
+
+  function navAktualisieren() {
+    if (!elements.zeitHeute) return;
+    const istHeute = state.offset === 0;
+    elements.zeitHeute.textContent = istHeute ? 'Heute' : 'Heute ↺';
+    elements.zeitHeute.classList.toggle('is-aktuell', istHeute);
+    elements.zeitHeute.title = istHeute ? 'Aktueller Zeitraum' : 'Zurück zu heute';
+    elements.modusTag.classList.toggle('is-active', state.modus === 'day');
+    elements.modusTag.setAttribute('aria-pressed', String(state.modus === 'day'));
+    elements.modusWoche.classList.toggle('is-active', state.modus === 'week');
+    elements.modusWoche.setAttribute('aria-pressed', String(state.modus === 'week'));
+    elements.zeitPrev.title = state.modus === 'week' ? 'Eine Woche zurück' : 'Einen Tag zurück';
+    elements.zeitNext.title = state.modus === 'week' ? 'Eine Woche vor' : 'Einen Tag vor';
   }
 
   function savePersonenModus() {
@@ -3312,31 +3338,34 @@
     return state.active.length === state.personen.length ? 'alle Personen' : state.active.join(' + ');
   }
 
-  function tagesLabel(view) {
-    if (view === 'yesterday') return 'gestern';
-    if (view === 'tomorrow') return 'morgen';
-    return 'heute';
+  function tagesLabel() {
+    const o = state.offset;
+    if (o === 0) return 'heute';
+    if (o === -1) return 'gestern';
+    if (o === 1) return 'morgen';
+    if (o < 0) return `vor ${Math.abs(o)} Tagen`;
+    return `in ${o} Tagen`;
   }
 
-  function renderDay(view) {
+  function renderDay() {
     const today = new Date();
-    const day = addDays(today, TAGE_OFFSET[view] || 0);
+    const day = addDays(today, state.offset);
     const dayItems = visibleItems().filter((item) => item.date === dateKey(day));
     const pdfItems = dayItems.filter(istPdfNotiz);
     const timelineItems = dayItems.filter((item) => !istPdfNotiz(item));
-    const label = tagesLabel(view);
+    const label = tagesLabel();
 
     renderNotices(pdfItems);
     const dayTermine = dayItems.filter((item) => item.source !== 'weg');
     elements.statusLine.textContent = `${filterDescription()}`;
     const tagesStatus = tagQuellenStatusHtml(dateKey(day), day, dayItems);
-    const dayHead = `<div class="view-day-head${view === 'today' ? ' is-today' : ''}">
+    const dayHead = `<div class="view-day-head${state.offset === 0 ? ' is-today' : ''}">
       <div><span class="week-day-name">${escapeHtml(label)}</span>
         <span class="week-day-date">${escapeHtml(formatLongDate(day))}</span></div>
       <span class="week-day-count">${dayTermine.length} ${dayTermine.length === 1 ? 'Termin' : 'Termine'}</span>
     </div>`;
     elements.content.innerHTML = dayHead + tagesStatus + (timelineItems.length
-      ? timeline(timelineItems, '', view === 'today')
+      ? timeline(timelineItems, '', state.offset === 0)
       : emptyState(`Keine Termine für ${label}`, 'Für die ausgewählten Personen sind keine Einträge vorhanden. Tippe auf „Alle“, um wieder den ganzen Familienplan zu sehen.'));
   }
 
@@ -3938,40 +3967,16 @@
   }
 
   function wochenLabel(offset) {
+    if (offset === 0) return 'diese Woche';
     if (offset === -1) return 'letzte Woche';
     if (offset === 1) return 'nächste Woche';
-    return 'diese Woche';
+    if (offset < 0) return `vor ${Math.abs(offset)} Wochen`;
+    return `in ${offset} Wochen`;
   }
 
   function tabBeschriften() {
-    const heute = new Date();
-    const basis = startOfWeek(heute);
-    [
-      ['yesterday', 'Gestern', addDays(heute, -1)],
-      ['today', 'Heute', heute],
-      ['tomorrow', 'Morgen', addDays(heute, 1)]
-    ].forEach(([view, name, tag]) => {
-      const button = elements.tabs.find((tab) => tab.dataset.view === view);
-      if (!button) return;
-      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">${formatShortDate(tag)}</span>`;
-      button.title = `${name}: ${formatLongDate(tag)}`;
-      button.setAttribute('aria-label', `${name}, ${formatLongDate(tag)}`);
-    });
-
-    [
-      ['week-prev', 'Letzte Woche', -1],
-      ['week', 'Diese Woche', 0],
-      ['week-next', 'Nächste Woche', 1]
-    ].forEach(([view, name, offset]) => {
-      const montag = addDays(basis, offset * 7);
-      const sonntag = addDays(montag, 6);
-      const kw = kalenderwoche(montag);
-      const button = elements.tabs.find((tab) => tab.dataset.view === view);
-      if (!button) return;
-      button.innerHTML = `${escapeHtml(name)}<span class="tab-unter">KW ${kw}</span>`;
-      button.title = `${name}: KW ${kw} (${formatShortDate(montag)}–${formatShortDate(sonntag)})`;
-      button.setAttribute('aria-label', `${name}, Kalenderwoche ${kw}, ${formatShortDate(montag)} bis ${formatShortDate(sonntag)}`);
-    });
+    // Alte Tab-Beschriftung entfällt; die Navigation zeigt nur noch Zurück/Heute/Vor + Tag/Woche.
+    return;
   }
 
   function renderWeek() {
@@ -4077,15 +4082,15 @@
       });
     }
 
-    const date = addDays(today, TAGE_OFFSET[state.view] || 0);
+    const date = addDays(today, state.offset);
     const key = dateKey(date);
-    const hinweis = state.view === 'yesterday' ? 'Gestern' : (state.view === 'tomorrow' ? 'Morgen' : 'Heute');
+    const hinweis = state.offset === 0 ? 'Heute' : (state.offset === -1 ? 'Gestern' : (state.offset === 1 ? 'Morgen' : formatShortDate(date)));
     return [{
       date,
       key,
       titel: `${WEEKDAYS[date.getDay()]}, ${formatShortDate(date)}`,
       hinweis,
-      isToday: state.view === 'today',
+      isToday: state.offset === 0,
       items: visibleItems().filter((item) => item.date === key)
     }];
   }
@@ -4210,6 +4215,7 @@
 
     state.ganztagDaten = [];
     sprungButtonsAktualisieren();
+    navAktualisieren();
     renderQuellenStatus();
     // Globalen Quellen-Status (oben) wieder so öffnen, wie er war.
     const globalDetails = elements.quellenSection?.querySelector('.quellen-details');
@@ -4225,7 +4231,7 @@
     }
     if (state.nachPersonen) renderPeople();
     else if (istWochenAnsicht()) renderWeek();
-    else renderDay(state.view);
+    else renderDay();
     // Offene Ampel-Details pro Tag wiederherstellen.
     if (offeneQuellen.size) {
       elements.content.querySelectorAll('.quellen-details[data-quellen-tag]').forEach((el) => {
@@ -4548,24 +4554,34 @@
     elements.filterBar.addEventListener('click', handleFilterAction);
     elements.filterToggle.addEventListener('click', toggleFilterCollapse);
 
-    elements.tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        state.view = tab.dataset.view;
-        saveView();
-        elements.tabs.forEach((other) => {
-          const active = other.dataset.view === state.view;
-          other.classList.toggle('is-active', active);
-          other.setAttribute('aria-pressed', String(active));
-        });
-        render();
-      });
-    });
+    const zeitraumWechseln = (delta) => {
+      state.offset += delta;
+      saveView();
+      navAktualisieren();
+      render();
+    };
 
-    elements.tabs.forEach((tab) => {
-      const active = tab.dataset.view === state.view;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-pressed', String(active));
+    const modusSetzen = (modus) => {
+      if (state.modus === modus) return;
+      state.modus = modus;
+      // Beim Wechsel sinnvoll starten: auf aktuellen Zeitraum.
+      state.offset = 0;
+      saveView();
+      navAktualisieren();
+      render();
+    };
+
+    elements.zeitPrev.addEventListener('click', () => zeitraumWechseln(-1));
+    elements.zeitNext.addEventListener('click', () => zeitraumWechseln(1));
+    elements.zeitHeute.addEventListener('click', () => {
+      state.offset = 0;
+      saveView();
+      navAktualisieren();
+      render();
     });
+    elements.modusTag.addEventListener('click', () => modusSetzen('day'));
+    elements.modusWoche.addEventListener('click', () => modusSetzen('week'));
+    navAktualisieren();
 
     const personenModusAnzeigen = () => {
       elements.personenToggle.setAttribute('aria-pressed', String(state.nachPersonen));

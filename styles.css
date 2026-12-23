@@ -380,6 +380,68 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 .tab.tab-ton-zukunft:hover { background: rgba(124, 156, 255, .18); }
 .tab:active { transform: scale(.97); }
 
+.zeit-nav {
+  display: flex;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.zeit-btn {
+  min-height: 42px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(148, 163, 184, .08);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .08s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.zeit-btn-heute {
+  min-width: 74px;
+  font-size: 13px;
+  color: #5fd6a8;
+  background: rgba(95, 214, 168, .1);
+  border-color: rgba(95, 214, 168, .25);
+}
+.zeit-btn:hover { background: rgba(148, 163, 184, .16); }
+.zeit-btn-heute:hover { background: rgba(95, 214, 168, .18); }
+.zeit-btn:active, .modus-btn:active { transform: scale(.97); }
+.zeit-btn.is-aktuell {
+  box-shadow: inset 0 0 0 1px rgba(95,214,168,.35);
+}
+
+.modus-schalter {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0,0,0,.12);
+}
+.modus-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.modus-btn.is-active {
+  background: rgba(124, 156, 255, .18);
+  border-color: rgba(124, 156, 255, .55);
+  color: #e8f1ff;
+}
+
 .personen-toggle {
   flex: 0 0 auto;
   min-height: 42px;
@@ -402,7 +464,10 @@ h1 { margin: 0; font-size: clamp(15px, 4vw, 22px); letter-spacing: -.03em; line-
 }
 .personen-toggle:active { transform: scale(.97); }
 @media (max-width: 520px) {
-  .tab-gruppe { flex-basis: 100%; }
+  .zeit-nav { flex: 1 1 100%; }
+  .zeit-btn { flex: 1; }
+  .modus-schalter { flex: 1 1 auto; }
+  .modus-btn { flex: 1; }
   .personen-toggle { flex: 1 1 100%; }
   .header-aktion-row { flex-direction: column; gap: 10px; }
   .ablauf-log { width: 100%; max-width: none; }
